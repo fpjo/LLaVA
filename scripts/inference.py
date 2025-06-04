@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""
+推理脚本 - 使用训练好的模型对单张或多张图像生成描述
+"""
+
+import os
+import sys
+import argparse
+import torch
+import json
+from pathlib import Path
+from PIL import Image
+import glob
+
+# 添加项目根目录到路径
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root))
+
+from models.vlm_model import VisionLanguageModel
+from transformers import AutoImageProcessor, AutoTokenizer
+
+
+def load_model_and_processors(model_path):
+    """
+    加载模型和处理器
+    
+    Args:
+        model_path: 模型路径
+        
+    Returns:
+        model, image_processor, tokenizer, config
+    """
+    print(f"Loading model from {model_path}")
+    
+    # 加载配置
+    config_path = os.path.join(model_path, "config.json")
+    if os.path.exists(config_path):
+        with open(config_path, 'r') as f:
+            config = json.load(f)
+    else:
+        raise FileNotFoundError(f"Config file not found at {config_path}")
+    
+    # 加载模型
+    model = VisionLanguageModel.from_pretrained(model_path)
+    
+    # 加载处理器
+    vision_model_name = config["vision_model_name"]
+    language_model_name = config["language_model_name"]
+    
+    image_processor = AutoImageProcessor.from_pretrained(vision_model_name)
+    
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(language_model_name)
+    except:
+        tokenizer = AutoTokenizer.from_pretrained(language_model_name, trust_remote_code=True)
+    
+    # 设置pad_token
+    if tokenizer.pad_token is None:
+        if tokenizer.eos_token is not None:
+            tokenizer.pad_token = tokenizer.eos_token
+        else:
+            tokenizer.add_special_tokens({'pad_token': '[PAD]'})
+    
+    # 添加特殊token
+    special_tokens = [config["vision_token"]]
+    tokenizer.add_special_tokens({'additional_special_tokens': special_tokens})
+    
+    return model, image_processor, tokenizer, config
+
+
+def process_single_image(image_path, model, image_processor, config, device):
+    """
+    处理单张图像
+    
+    Args:
+        image_path: 图像路径
+        model: VLM模型
+        image_processor: 图像处理器
+        config: 配置
+        device: 设备
+        
+    Returns:
+        generated_caption: 生成的描述
+    """
+    try:
+        # 加载和预处理图像
+        image = Image.open(image_path).convert('RGB')
+        pixel_values = image_processor(image, return_tensors="pt")['pixel_values'].to(device)
+        
+        # 生成描述
+        with torch.no_grad():
+            generated_captions = model.generate_caption(
+                pixel_values=pixel_values,
+                max_length=config.get("max_generation_length", 50),
+                num_beams=config.get("num_beams", 4),
+                do_sample=config.get("do_sample", False),
+                temperature=config.get("temperature", 1.0)
+            )
+        
+        return generated_captions[0]
+    
+    except Exception as e:
+        print(f"Error processing image {image_path}: {e}")
+        return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate captions for images using trained VLM")
+    
+    # 必需参数
+    parser.add_argument("--model_path", type=str, required=True, help="模型路径")
+    
+    # 输入参数（二选一）
+    parser.add_argument("--image_path", type=str, help="单张图像路径")
+    parser.add_argument("--image_dir", type=str, help="图像目录路径")
+    parser.add_argument("--image_pattern", type=str, default="*.jpg", help="图像文件模式")
+    
+    # 生成参数
+    parser.add_argument("--max_length", type=int, default=50, help="最大生成长度")
+    parser.add_argument("--num_beams", type=int, default=4, help="beam search数量")
+    parser.add_argument("--do_sample", action="store_true", help="使用采样生成")
+    parser.add_argument("--temperature", type=float, default=1.0, help="采样温度")
+    
+    # 输出参数
+    parser.add_argument("--output_file", type=str, help="输出文件路径")
+    parser.add_argument("--save_format", type=str, choices=["txt", "json"], default="txt", help="输出格式")
+    
+    args = parser.parse_args()
+    
+    # 检查输入参数
+    if not args.image_path and not args.image_dir:
+        print("Error: Must specify either --image_path or --image_dir")
+        sys.exit(1)
+    
+    if not os.path.exists(args.model_path):
+        print(f"Error: Model path {args.model_path} does not exist")
+        sys.exit(1)
+    
+    # 加载模型
+    try:
+        model, image_processor, tokenizer, config = load_model_and_processors(args.model_path)
+    except Exception as e:
+        print(f"Error loading model: {e}")
+        sys.exit(1)
+    
+    # 设置设备
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+    model.eval()
+    
+    # 更新配置
+    config.update({
+        "max_generation_length": args.max_length,
+        "num_beams": args.num_beams,
+        "do_sample": args.do_sample,
+        "temperature": args.temperature
+    })
+    
+    print(f"Using device: {device}")
+    print(f"Generation config: max_length={args.max_length}, num_beams={args.num_beams}, do_sample={args.do_sample}")
+    
+    # 收集图像路径
+    image_paths = []
+    if args.image_path:
+        if os.path.exists(args.image_path):
+            image_paths = [args.image_path]
+        else:
+            print(f"Error: Image file {args.image_path} does not exist")
+            sys.exit(1)
+    
+    elif args.image_dir:
+        if os.path.exists(args.image_dir):
+            pattern = os.path.join(args.image_dir, args.image_pattern)
+            image_paths = glob.glob(pattern)
+            if not image_paths:
+                print(f"No images found with pattern {pattern}")
+                sys.exit(1)
+        else:
+            print(f"Error: Image directory {args.image_dir} does not exist")
+            sys.exit(1)
+    
+    print(f"Found {len(image_paths)} images to process")
+    
+    # 处理图像
+    results = []
+    
+    for i, image_path in enumerate(image_paths):
+        print(f"Processing image {i+1}/{len(image_paths)}: {os.path.basename(image_path)}")
+        
+        caption = process_single_image(image_path, model, image_processor, config, device)
+        
+        if caption:
+            result = {
+                "image_path": image_path,
+                "image_name": os.path.basename(image_path),
+                "caption": caption
+            }
+            results.append(result)
+            
+            print(f"  Generated: {caption}")
+        else:
+            print(f"  Failed to generate caption")
+    
+    # 保存结果
+    if args.output_file:
+        output_path = args.output_file
+    else:
+        output_dir = os.path.dirname(args.model_path)
+        if args.image_path:
+            base_name = os.path.splitext(os.path.basename(args.image_path))[0]
+            output_path = os.path.join(output_dir, f"{base_name}_caption.{args.save_format}")
+        else:
+            output_path = os.path.join(output_dir, f"captions.{args.save_format}")
+    
+    if args.save_format == "json":
+        with open(output_path, 'w', encoding='utf-8') as f:
+            json.dump(results, f, indent=2, ensure_ascii=False)
+    else:
+        with open(output_path, 'w', encoding='utf-8') as f:
+            for result in results:
+                f.write(f"Image: {result['image_name']}\n")
+                f.write(f"Caption: {result['caption']}\n")
+                f.write("-" * 50 + "\n")
+    
+    print(f"\nResults saved to {output_path}")
+    
+    # 显示统计信息
+    if results:
+        captions = [r['caption'] for r in results]
+        avg_length = sum(len(c.split()) for c in captions) / len(captions)
+        print(f"\nStatistics:")
+        print(f"  Processed images: {len(results)}")
+        print(f"  Average caption length: {avg_length:.1f} words")
+        print(f"  Shortest caption: {min(len(c.split()) for c in captions)} words")
+        print(f"  Longest caption: {max(len(c.split()) for c in captions)} words")
+
+
+if __name__ == "__main__":
+    main()

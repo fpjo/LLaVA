@@ -1,0 +1,38 @@
+data/coco/annotations/
+data/coco/train2017/
+data/coco/val2017/
+*.zip
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Model checkpoints and training artifacts
+checkpoints/
+*.bin
+*.pt
+*.pth
+
+# Logs
+*.log
+logs/
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Virtual environment
+venv/
+env/
+.env
