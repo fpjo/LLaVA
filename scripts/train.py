@@ -8,7 +8,12 @@ import sys
 import argparse
 import torch
 import json
+import warnings
 from pathlib import Path
+
+# 过滤transformers相关警告
+warnings.filterwarnings("ignore", message=".*loss_type.*")
+warnings.filterwarnings("ignore", category=UserWarning, module="transformers")
 
 # 添加项目根目录到路径
 project_root = Path(__file__).parent.parent
@@ -41,7 +46,7 @@ def setup_model_and_data(config):
     language_model_name = config["language_model_name"]
     
     print(f"Loading image processor: {vision_model_name}")
-    image_processor = AutoImageProcessor.from_pretrained(vision_model_name)
+    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
     
     print(f"Loading tokenizer: {language_model_name}")
     try:
@@ -164,7 +169,6 @@ def main():
         config=config
     )
     
-    # 如果需要从检查点恢复
     if args.resume_from:
         print(f"Resuming training from {args.resume_from}")
         trainer.load_checkpoint(args.resume_from)
@@ -175,7 +179,6 @@ def main():
         print("Training completed successfully!")
     except KeyboardInterrupt:
         print("\nTraining interrupted by user")
-        # 保存当前状态
         trainer._save_model("interrupted")
         print("Model saved as 'interrupted'")
     except Exception as e:

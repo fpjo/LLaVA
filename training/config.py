@@ -1,13 +1,11 @@
-# 默认配置参数
-
 # 模型配置
 MODEL_CONFIG = {
     # 视觉编码器
-    "vision_model_name": "microsoft/resnet-50",  # 或 "google/vit-base-patch16-224"
+    "vision_model_name": "google/vit-base-patch16-224",  # 或 "microsoft/resnet-50"
     "freeze_vision_backbone": True,
     
     # 语言模型
-    "language_model_name": "microsoft/DialoGPT-small",  # 可换成 "Qwen/Qwen2-0.5B" 等
+    "language_model_name": "Qwen/Qwen3-1.7B", 
     "freeze_llm": True,
     "use_lora": True,
     "lora_rank": 8,
@@ -45,7 +43,7 @@ TRAINING_CONFIG = {
     "eval_steps": 500,
     "logging_steps": 100,
     "save_total_limit": 3,
-    "output_dir": "checkpoints",
+    "output_dir": "checkpoints_qwen",
     "run_name": "vlm_coco_caption",
     "seed": 42,
 }
@@ -86,16 +84,19 @@ DEFAULT_CONFIG = {
 }
 
 
-def get_config_from_args(args) -> dict:
-    """
-    从命令行参数创建配置
+def _flatten_yaml_config(yaml_config: dict) -> dict:
+    flat_config = {}
     
-    Args:
-        args: 命令行参数
-        
-    Returns:
-        配置字典
-    """
+    for section, section_config in yaml_config.items():
+        if isinstance(section_config, dict):
+            flat_config.update(section_config)
+        else:
+            flat_config[section] = section_config
+    
+    return flat_config
+
+
+def get_config_from_args(args) -> dict:
     config = DEFAULT_CONFIG.copy()
     
     # 更新配置
@@ -103,7 +104,8 @@ def get_config_from_args(args) -> dict:
         import yaml
         with open(args.config_file, 'r') as f:
             file_config = yaml.safe_load(f)
-        config.update(file_config)
+        flat_config = _flatten_yaml_config(file_config)
+        config.update(flat_config)
     
     # 从命令行参数更新
     if hasattr(args, 'batch_size') and args.batch_size:
@@ -122,15 +124,7 @@ def get_config_from_args(args) -> dict:
 
 
 def validate_config(config: dict) -> dict:
-    """
-    验证和修正配置
-    
-    Args:
-        config: 输入配置
-        
-    Returns:
-        验证后的配置
-    """
+
     import torch
     
     # 检查GPU可用性

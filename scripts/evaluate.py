@@ -1,8 +1,3 @@
-#!/usr/bin/env python3
-"""
-评估脚本 - 在COCO测试集上评估训练好的视觉语言模型
-"""
-
 import os
 import sys
 import argparse
@@ -10,7 +5,6 @@ import torch
 import json
 from pathlib import Path
 
-# 添加项目根目录到路径
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
@@ -22,15 +16,6 @@ from transformers import AutoImageProcessor, AutoTokenizer
 
 
 def load_model_and_config(model_path):
-    """
-    加载模型和配置
-    
-    Args:
-        model_path: 模型路径
-        
-    Returns:
-        model, config
-    """
     print(f"Loading model from {model_path}")
     
     # 加载配置
@@ -42,30 +27,19 @@ def load_model_and_config(model_path):
         print("Warning: config.json not found, using default config")
         config = DEFAULT_CONFIG.copy()
     
-    # 加载模型
     model = VisionLanguageModel.from_pretrained(model_path)
     
     return model, config
 
 
 def setup_data(config):
-    """
-    设置数据加载器
-    
-    Args:
-        config: 配置字典
-        
-    Returns:
-        test_loader
-    """
     print("Setting up data loaders...")
     
-    # 创建图像处理器和分词器
     vision_model_name = config["vision_model_name"]
     language_model_name = config["language_model_name"]
     
     print(f"Loading image processor: {vision_model_name}")
-    image_processor = AutoImageProcessor.from_pretrained(vision_model_name)
+    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
     
     print(f"Loading tokenizer: {language_model_name}")
     try:

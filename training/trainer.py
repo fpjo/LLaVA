@@ -63,7 +63,7 @@ class VLMTrainer:
         # 混合精度
         self.use_amp = config.get("mixed_precision", True) and torch.cuda.is_available()
         if self.use_amp:
-            self.scaler = torch.cuda.amp.GradScaler()
+            self.scaler = torch.amp.GradScaler('cuda')
         
         # 训练配置
         self.num_epochs = config.get("num_epochs", 10)
@@ -157,7 +157,7 @@ class VLMTrainer:
             
             # 前向传播
             if self.use_amp:
-                with torch.cuda.amp.autocast():
+                with torch.amp.autocast('cuda'):
                     outputs = self.model(
                         pixel_values=batch["pixel_values"],
                         input_ids=batch["input_ids"],
@@ -243,7 +243,7 @@ class VLMTrainer:
                 
                 # 前向传播
                 if self.use_amp:
-                    with torch.cuda.amp.autocast():
+                    with torch.amp.autocast('cuda'):
                         outputs = self.model(
                             pixel_values=batch["pixel_values"],
                             input_ids=batch["input_ids"],

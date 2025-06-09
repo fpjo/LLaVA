@@ -76,9 +76,13 @@ def compute_cider_score(predictions: List[str],
         
         # 计算CIDEr分数
         cider = Cider()
-        score, _ = cider.compute_score(gts, res)
-        
-        return score
+        try:
+            score, _ = cider.compute_score(gts, res)
+            return score
+        except (ValueError, Exception) as e:
+            print(f"Warning: CIDEr computation failed: {e}")
+            print("Skipping CIDEr score calculation")
+            return 0.0
     except ImportError:
         print("Warning: pycocoevalcap not installed, CIDEr score not available")
         return 0.0
@@ -109,9 +113,13 @@ def compute_meteor_score(predictions: List[str],
         
         # 计算METEOR分数
         meteor = Meteor()
-        score, _ = meteor.compute_score(gts, res)
-        
-        return score
+        try:
+            score, _ = meteor.compute_score(gts, res)
+            return score
+        except (ValueError, Exception) as e:
+            print(f"Warning: METEOR computation failed: {e}")
+            print("Skipping METEOR score calculation")
+            return 0.0
     except ImportError:
         print("Warning: pycocoevalcap not installed, METEOR score not available")
         return 0.0
@@ -142,9 +150,13 @@ def compute_rouge_l_score(predictions: List[str],
         
         # 计算ROUGE-L分数
         rouge = Rouge()
-        score, _ = rouge.compute_score(gts, res)
-        
-        return score
+        try:
+            score, _ = rouge.compute_score(gts, res)
+            return score
+        except (ValueError, Exception) as e:
+            print(f"Warning: ROUGE-L computation failed: {e}")
+            print("Skipping ROUGE-L score calculation")
+            return 0.0
     except ImportError:
         print("Warning: pycocoevalcap not installed, ROUGE-L score not available")
         return 0.0
@@ -175,7 +187,13 @@ def compute_spice_score(predictions: List[str],
         
         # 计算SPICE分数
         spice = Spice()
-        score, _ = spice.compute_score(gts, res)
+        try:
+            score, _ = spice.compute_score(gts, res)
+            return score
+        except (ValueError, Exception) as e:
+            print(f"Warning: SPICE computation failed: {e}")
+            print("Skipping SPICE score calculation")
+            return 0.0
         
         return score
     except ImportError:

@@ -42,7 +42,7 @@ class VisionLanguageModel(nn.Module):
             'additional_special_tokens': special_tokens
         })
         self.language_model.language_model.resize_token_embeddings(
-            len(self.language_model.tokenizer)
+            len(self.language_model.tokenizer), mean_resizing=False
         )
         
         self.vision_token_id = self.language_model.tokenizer.convert_tokens_to_ids(self.vision_token)
@@ -86,6 +86,9 @@ class VisionLanguageModel(nn.Module):
             if language_features.dim() == 3:
                 # 平均池化或取第一个查询
                 language_features = language_features.mean(dim=1)  # [B, language_hidden]
+            
+            # 确保数据类型一致
+            language_features = language_features.to(inputs_embeds.dtype)
             
             # 替换vision token位置的嵌入
             for i in range(batch_size):
@@ -162,6 +165,9 @@ class VisionLanguageModel(nn.Module):
         # 准备输入嵌入
         inputs_embeds = self.language_model.language_model.get_input_embeddings()(input_ids)
         
+        # 确保数据类型一致
+        language_features = language_features.to(inputs_embeds.dtype)
+        
         # 替换vision token
         vision_token_positions = (input_ids == self.vision_token_id)
         for i in range(batch_size):
@@ -228,7 +234,7 @@ class VisionLanguageModel(nn.Module):
         
         # 加载权重
         checkpoint_path = os.path.join(model_path, 'pytorch_model.bin')
-        checkpoint = torch.load(checkpoint_path, map_location='cpu')
+        checkpoint = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
         model.load_state_dict(checkpoint['model_state_dict'])
         
         return model

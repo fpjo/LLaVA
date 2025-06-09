@@ -47,7 +47,7 @@ def load_model_and_processors(model_path):
     vision_model_name = config["vision_model_name"]
     language_model_name = config["language_model_name"]
     
-    image_processor = AutoImageProcessor.from_pretrained(vision_model_name)
+    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
     
     try:
         tokenizer = AutoTokenizer.from_pretrained(language_model_name)

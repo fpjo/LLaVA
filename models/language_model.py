@@ -1,5 +1,6 @@
 import torch
 import torch.nn as nn
+import warnings
 from transformers import (
     AutoTokenizer, AutoModelForCausalLM,
     LlamaForCausalLM, LlamaTokenizer,
@@ -7,6 +8,11 @@ from transformers import (
 )
 from typing import Dict, Any, Optional, Union
 from peft import LoraConfig, get_peft_model
+
+# 过滤transformers库的相关警告
+warnings.filterwarnings("ignore", message=".*loss_type.*")
+warnings.filterwarnings("ignore", message=".*fan_in_fan_out.*")
+warnings.filterwarnings("ignore", category=UserWarning, module="transformers")
 
 
 class LanguageModel(nn.Module):
@@ -41,16 +47,19 @@ class LanguageModel(nn.Module):
         try:
             self.language_model = AutoModelForCausalLM.from_pretrained(
                 model_name,
-                torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
+                torch_dtype=torch.float32,  # 使用float32避免数据类型问题
                 device_map="auto" if torch.cuda.is_available() else None,
                 trust_remote_code=True
             )
         except Exception as e:
             print(f"Failed to load {model_name}, using DialoGPT-small instead: {e}")
-            self.language_model = AutoModelForCausalLM.from_pretrained("microsoft/DialoGPT-small")
+            self.language_model = AutoModelForCausalLM.from_pretrained(
+                "microsoft/DialoGPT-small",
+                torch_dtype=torch.float32
+            )
         
         # 调整嵌入层大小
-        self.language_model.resize_token_embeddings(len(self.tokenizer))
+        self.language_model.resize_token_embeddings(len(self.tokenizer), mean_resizing=False)
         
         # 获取隐藏层大小
         self.hidden_size = self.language_model.config.hidden_size
@@ -68,7 +77,8 @@ class LanguageModel(nn.Module):
                 target_modules=self._get_lora_target_modules(),
                 lora_dropout=0.1,
                 bias="none",
-                task_type="CAUSAL_LM"
+                task_type="CAUSAL_LM",
+                fan_in_fan_out=True
             )
             self.language_model = get_peft_model(self.language_model, lora_config)
     

@@ -31,7 +31,7 @@ class VisionEncoder(nn.Module):
             raise ValueError(f"Unsupported vision model: {model_name}")
         
         # 加载图像处理器
-        self.image_processor = AutoImageProcessor.from_pretrained(model_name)
+        self.image_processor = AutoImageProcessor.from_pretrained(model_name, use_fast=False)
         
         # 冻结主干网络
         if freeze_backbone:

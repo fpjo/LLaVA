@@ -12,3 +12,4 @@ tqdm>=4.64.0
 wandb>=0.15.0
 peft>=0.4.0
 bitsandbytes>=0.41.0
+nltk

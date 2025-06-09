@@ -61,7 +61,7 @@ def test_data_processing(model):
         vision_model_name = DEFAULT_CONFIG["vision_model_name"]
         language_model_name = DEFAULT_CONFIG["language_model_name"]
         
-        image_processor = AutoImageProcessor.from_pretrained(vision_model_name)
+        image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
         tokenizer = AutoTokenizer.from_pretrained(language_model_name)
         
         # 设置pad_token

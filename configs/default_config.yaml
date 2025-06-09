@@ -69,9 +69,3 @@ logging:
   wandb_project: "vlm-image-captioning"
   log_level: "INFO"
 
-# 快速测试配置（用于调试）
-debug:
-  use_small_dataset: false
-  max_train_samples: 1000
-  max_val_samples: 100
-  max_test_samples: 100
