@@ -33,6 +33,11 @@ class VLMEvaluator:
         self.device = torch.device("cuda" if config.get("use_cuda", True) and torch.cuda.is_available() else "cpu")
         self.model.to(self.device)
         
+        # 设置模型的prompt策略，确保与训练一致
+        prompt_strategy = config.get("prompt_strategy", "training_style")
+        if hasattr(self.model, 'set_prompt_strategy'):
+            self.model.set_prompt_strategy(prompt_strategy)
+        
         # 生成配置
         self.max_generation_length = config.get("max_generation_length", 50)
         self.num_beams = config.get("num_beams", 4)

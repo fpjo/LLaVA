@@ -8,7 +8,7 @@ __pycache__/
 *.pyo
 
 # Model checkpoints and training artifacts
-checkpoints/
+checkpoints*/
 *.bin
 *.pt
 *.pth

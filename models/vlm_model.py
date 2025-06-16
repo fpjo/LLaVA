@@ -152,8 +152,19 @@ class VisionLanguageModel(nn.Module):
             if language_features.dim() == 3:
                 language_features = language_features.mean(dim=1)
         
-        # 创建输入序列 "<vision> "
-        prompt = f"{self.vision_token} "
+        # 创建输入序列，添加适当的prompt引导完整句子生成
+        # 可以选择不同的prompt策略
+        prompt_strategies = {
+            "simple": f"{self.vision_token}",
+            "guided": f"{self.vision_token} A",  
+            "descriptive": f"{self.vision_token} This image shows",
+            "caption": f"{self.vision_token} Caption:",
+            "training_style": f"{self.vision_token}",  # 与训练时格式一致
+        }
+        
+        # 优先使用与训练格式一致的策略，提供配置选项
+        strategy = getattr(self, 'prompt_strategy', 'training_style')
+        prompt = prompt_strategies.get(strategy, prompt_strategies["training_style"])
         input_ids = self.language_model.tokenizer.encode(
             prompt, return_tensors="pt", add_special_tokens=False
         ).to(device)
@@ -238,6 +249,26 @@ class VisionLanguageModel(nn.Module):
         model.load_state_dict(checkpoint['model_state_dict'])
         
         return model
+    
+    def set_prompt_strategy(self, strategy: str = "training_style"):
+        """
+        设置prompt策略
+        
+        Args:
+            strategy: 策略名称，可选:
+                - "simple": "<vision>"
+                - "guided": "<vision> A"  
+                - "descriptive": "<vision> This image shows"
+                - "caption": "<vision> Caption:"
+                - "training_style": "<vision>" (与训练时格式一致，推荐)
+        """
+        valid_strategies = ["simple", "guided", "descriptive", "caption", "training_style"]
+        if strategy not in valid_strategies:
+            print(f"Warning: Invalid strategy '{strategy}'. Using 'training_style' instead.")
+            strategy = "training_style"
+        
+        self.prompt_strategy = strategy
+        print(f"Prompt strategy set to: {strategy}")
 
 
 def create_vlm_model(config: Dict[str, Any]) -> VisionLanguageModel:

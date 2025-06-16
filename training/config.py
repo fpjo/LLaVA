@@ -1,11 +1,13 @@
 # 模型配置
 MODEL_CONFIG = {
     # 视觉编码器
-    "vision_model_name": "google/vit-base-patch16-224",  # 或 "microsoft/resnet-50"
+    "vision_model_name": "google/vit-base-patch16-224",  
+    # "vision_model_name": "microsoft/resnet-50",
     "freeze_vision_backbone": True,
     
     # 语言模型
-    "language_model_name": "Qwen/Qwen3-1.7B", 
+    # "language_model_name": "Qwen/Qwen3-1.7B", 
+    "language_model_name": "microsoft/DialoGPT-small",
     "freeze_llm": True,
     "use_lora": True,
     "lora_rank": 8,
@@ -43,7 +45,7 @@ TRAINING_CONFIG = {
     "eval_steps": 500,
     "logging_steps": 100,
     "save_total_limit": 3,
-    "output_dir": "checkpoints_qwen",
+    "output_dir": "checkpoints",
     "run_name": "vlm_coco_caption",
     "seed": 42,
 }
@@ -61,7 +63,7 @@ EVAL_CONFIG = {
 # 硬件配置
 HARDWARE_CONFIG = {
     "use_cuda": True,
-    "mixed_precision": True,
+    "mixed_precision": False,  # 禁用混合精度训练以避免scaler问题
     "dataloader_pin_memory": True,
     "compile_model": False,  # PyTorch 2.0 compile
 }

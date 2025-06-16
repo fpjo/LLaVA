@@ -55,6 +55,7 @@ evaluation:
   temperature: 1.0
   eval_batch_size: 32
   save_predictions: true
+  prompt_strategy: "training_style"  # 确保与训练时一致
 
 # 硬件配置
 hardware:

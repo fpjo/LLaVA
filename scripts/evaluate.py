@@ -84,6 +84,9 @@ def main():
     parser.add_argument("--temperature", type=float, help="采样温度")
     parser.add_argument("--save_predictions", action="store_true", default=True, help="保存预测结果")
     parser.add_argument("--compute_loss", action="store_true", help="计算测试损失")
+    parser.add_argument("--prompt_strategy", type=str, default="training_style",
+                       choices=["simple", "guided", "descriptive", "caption", "training_style"],
+                       help="Prompt策略选择")
     
     args = parser.parse_args()
     
@@ -116,6 +119,8 @@ def main():
         config["temperature"] = args.temperature
     if args.save_predictions:
         config["save_predictions"] = True
+    if args.prompt_strategy:
+        config["prompt_strategy"] = args.prompt_strategy
     
     # 验证配置
     config = validate_config(config)

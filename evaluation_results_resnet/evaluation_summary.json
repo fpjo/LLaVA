@@ -1,0 +1,29 @@
+{
+  "model_path": "checkpoints/best_model",
+  "test_samples": 5000,
+  "config": {
+    "model_path": "checkpoints/best_model",
+    "data_dir": "data/coco",
+    "output_dir": "evaluation_results",
+    "max_generation_length": 50,
+    "num_beams": 4,
+    "do_sample": false,
+    "temperature": 1.0
+  },
+  "metrics": {
+    "BLEU-1": 0.4934615735580946,
+    "BLEU-2": 0.33880894262175343,
+    "BLEU-3": 0.22300908824417173,
+    "BLEU-4": 0.14616984360014393,
+    "BLEU-avg": 0.0619668392468145,
+    "CIDEr": 0.3481411417038289,
+    "METEOR": 0.0,
+    "ROUGE-L": 0.35051635543246756,
+    "SPICE": 0.0931716157594601,
+    "distinct-1": 0.015078302381090994,
+    "distinct-2": 0.04156162703549772,
+    "distinct-3": 0.08491418247515808,
+    "avg_length": 6.8708,
+    "vocab_size": 518
+  }
+}

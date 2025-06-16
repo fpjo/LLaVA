@@ -120,6 +120,9 @@ def main():
     parser.add_argument("--num_beams", type=int, default=4, help="beam search数量")
     parser.add_argument("--do_sample", action="store_true", help="使用采样生成")
     parser.add_argument("--temperature", type=float, default=1.0, help="采样温度")
+    parser.add_argument("--prompt_strategy", type=str, default="training_style", 
+                       choices=["simple", "guided", "descriptive", "caption", "training_style"],
+                       help="Prompt策略选择")
     
     # 输出参数
     parser.add_argument("--output_file", type=str, help="输出文件路径")
@@ -147,6 +150,10 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
     model.eval()
+    
+    # 设置prompt策略
+    if hasattr(model, 'set_prompt_strategy'):
+        model.set_prompt_strategy(args.prompt_strategy)
     
     # 更新配置
     config.update({

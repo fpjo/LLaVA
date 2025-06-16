@@ -88,6 +88,7 @@ class VLMTrainer:
         
         # 训练状态
         self.global_step = 0
+        self.current_epoch = 0
         self.best_val_loss = float("inf")
         self.training_logs = []
     
@@ -100,11 +101,14 @@ class VLMTrainer:
         
         total_start_time = time.time()
         
-        for epoch in range(self.num_epochs):
+        for epoch in range(self.current_epoch, self.num_epochs):
             print(f"\nEpoch {epoch + 1}/{self.num_epochs}")
             
             # 训练一个epoch
             train_loss = self._train_epoch(epoch)
+            
+            # 更新当前epoch
+            self.current_epoch = epoch + 1
             
             # 验证
             val_loss = self._validate()
@@ -271,16 +275,24 @@ class VLMTrainer:
         self.model.save_pretrained(save_path)
         
         # 保存训练状态
-        torch.save({
+        training_state = {
             "global_step": self.global_step,
+            "current_epoch": self.current_epoch,
             "best_val_loss": self.best_val_loss,
             "optimizer_state_dict": self.optimizer.state_dict(),
             "scheduler_state_dict": self.scheduler.state_dict(),
             "config": self.config
-        }, os.path.join(save_path, "training_state.bin"))
+        }
+        
+        if self.use_amp:
+            training_state["scaler_state_dict"] = self.scaler.state_dict()
+        
+        torch.save(training_state, os.path.join(save_path, "training_state.bin"))
     
     def load_checkpoint(self, checkpoint_path: str):
         """加载检查点"""
+        print(f"Loading checkpoint from: {checkpoint_path}")
+        
         # 加载模型
         self.model = self.model.from_pretrained(checkpoint_path)
         self.model.to(self.device)
@@ -288,9 +300,44 @@ class VLMTrainer:
         # 加载训练状态
         state_path = os.path.join(checkpoint_path, "training_state.bin")
         if os.path.exists(state_path):
+            print(f"Loading training state from: {state_path}")
             state = torch.load(state_path, map_location=self.device)
-            self.global_step = state["global_step"]
-            self.best_val_loss = state["best_val_loss"]
-            self.optimizer.load_state_dict(state["optimizer_state_dict"])
-            self.scheduler.load_state_dict(state["scheduler_state_dict"])
-            print(f"Resumed from step {self.global_step}")
+            
+            # 打印状态信息
+            print(f"State keys: {list(state.keys())}")
+            
+            self.global_step = state.get("global_step", 0)
+            self.current_epoch = state.get("current_epoch", 0)
+            self.best_val_loss = state.get("best_val_loss", float("inf"))
+            
+            if self.current_epoch == 0:
+                import re
+                epoch_match = re.search(r'epoch_(\d+)', checkpoint_path)
+                if epoch_match:
+                    inferred_epoch = int(epoch_match.group(1))
+                    self.current_epoch = inferred_epoch
+                    print(f"Inferred current epoch from path: {self.current_epoch}")
+            
+            print(f"Resuming from epoch {self.current_epoch}, step {self.global_step}")
+            
+            # 加载优化器状态
+            if "optimizer_state_dict" in state:
+                self.optimizer.load_state_dict(state["optimizer_state_dict"])
+                print("✓ Optimizer state loaded")
+            
+            # 加载调度器状态
+            if "scheduler_state_dict" in state:
+                self.scheduler.load_state_dict(state["scheduler_state_dict"])
+                print("✓ Scheduler state loaded")
+            
+            # 处理scaler状态
+            if self.use_amp:
+                if "scaler_state_dict" in state:
+                    self.scaler.load_state_dict(state["scaler_state_dict"])
+                    print("✓ GradScaler state loaded")
+                else:
+                    print("Warning: No scaler state found, reinitializing GradScaler")
+                    self.scaler = torch.amp.GradScaler('cuda')
+        else:
+            print(f"Warning: No training state file found at {state_path}")
+            print("Starting from scratch...")
