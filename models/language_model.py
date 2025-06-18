@@ -81,6 +81,15 @@ class LanguageModel(nn.Module):
                 fan_in_fan_out=True
             )
             self.language_model = get_peft_model(self.language_model, lora_config)
+        
+        # 清理生成配置，移除不支持的参数
+        if hasattr(self.language_model, 'generation_config'):
+            gen_config = self.language_model.generation_config
+            # 移除可能不支持的参数
+            if hasattr(gen_config, 'top_p'):
+                delattr(gen_config, 'top_p')
+            if hasattr(gen_config, 'top_k'):
+                delattr(gen_config, 'top_k')
     
     def _get_lora_target_modules(self):
         """获取LoRA目标模块"""
@@ -157,16 +166,22 @@ class LanguageModel(nn.Module):
             生成的token ids
         """
         with torch.no_grad():
-            outputs = self.language_model.generate(
-                input_ids=input_ids,
-                attention_mask=attention_mask,
-                max_length=max_length,
-                num_beams=num_beams,
-                do_sample=do_sample,
-                temperature=temperature,
-                pad_token_id=self.tokenizer.pad_token_id,
-                eos_token_id=self.tokenizer.eos_token_id
-            )
+            # 构建生成参数字典，只包含必要参数
+            generate_kwargs = {
+                "input_ids": input_ids,
+                "attention_mask": attention_mask,
+                "max_length": max_length,
+                "num_beams": num_beams,
+                "do_sample": do_sample,
+                "pad_token_id": self.tokenizer.pad_token_id,
+                "eos_token_id": self.tokenizer.eos_token_id
+            }
+            
+            # 只在需要采样时添加temperature
+            if do_sample:
+                generate_kwargs["temperature"] = temperature
+                
+            outputs = self.language_model.generate(**generate_kwargs)
         return outputs
     
     def get_hidden_size(self) -> int:

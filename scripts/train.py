@@ -23,7 +23,6 @@ from models.vlm_model import create_vlm_model
 from models.vision_encoder import get_vision_encoder
 from models.language_model import get_language_model
 from data.coco_dataset import create_data_loaders
-from data.data_utils import collate_fn
 from training.trainer import VLMTrainer
 from training.config import DEFAULT_CONFIG, get_config_from_args, validate_config
 from transformers import AutoImageProcessor, AutoTokenizer
@@ -46,7 +45,7 @@ def setup_model_and_data(config):
     language_model_name = config["language_model_name"]
     
     print(f"Loading image processor: {vision_model_name}")
-    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
+    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=True)
     
     print(f"Loading tokenizer: {language_model_name}")
     try:

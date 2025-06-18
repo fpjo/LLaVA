@@ -178,39 +178,6 @@ python scripts/inference.py \
   --max_length 50
 ```
 
-## 性能优化
-
-### 内存优化
-- 使用梯度累积减少显存使用
-- 启用混合精度训练 (AMP)
-- 使用LoRA微调减少可训练参数
-
-### 训练加速
-- 支持多GPU训练
-- 数据并行加载
-- 梯度检查点 (如需要)
-
-## 故障排除
-
-### 常见问题
-
-1. **CUDA内存不足**
-   ```bash
-   # 减少批次大小
-   python scripts/train.py --batch_size 8 --gradient_accumulation_steps 8
-   ```
-
-2. **数据集未找到**
-   ```bash
-   # 重新下载数据集
-   python scripts/download_coco.py --force
-   ```
-
-3. **模型加载失败**
-   ```bash
-   # 检查模型路径和配置文件
-   ls -la checkpoints/best_model/
-   ```
 
 ### 调试模式
 ```bash
@@ -222,10 +189,55 @@ python scripts/train.py \
   --eval_steps 50
 ```
 
-## 贡献
+## 故障排除
 
-欢迎提交Issue和Pull Request！
+### 推理问题
 
-## 许可证
+#### 1. "Failed to generate caption" 错误
+如果在推理时遇到生成失败的问题，请检查以下几点：
 
-MIT License
+**运行详细调试模式**:
+```bash
+# 使用修改后的推理脚本获取详细错误信息
+python scripts/inference.py \
+  --model_path checkpoints/interrupted \
+  --image_path data/coco/val2017/000000000285.jpg \
+  --max_length 50
+```
+
+**常见原因和解决方案**:
+- **模型未完全训练**: 警告信息 "You should probably TRAIN this model" 表示模型可能需要更多训练
+- **检查点不完整**: 确保检查点目录包含所有必要文件
+- **内存不足**: 尝试减少 `max_length` 或 `num_beams` 参数
+- **设备不匹配**: 确认模型和数据在同一设备上
+
+#### 2. 图像处理器警告
+```
+Fast image processor class ... is available. Using slow image processor class.
+```
+这个警告不影响功能，但可以通过在代码中设置 `use_fast=True` 来解决。
+
+#### 3. 模型权重初始化警告
+```
+Some weights of ViTModel were not initialized from the model checkpoint
+```
+这是正常现象，特别是在使用预训练模型时。不影响推理功能。
+
+### 训练问题
+
+#### 1. 检查点恢复
+```bash
+# 从中断的训练恢复
+python scripts/train.py --resume_from checkpoints/interrupted
+
+# 从特定epoch恢复  
+python scripts/train.py --resume_from checkpoints/epoch_5
+```
+
+#### 2. 内存优化
+```bash
+# 减少批次大小和增加梯度累积
+python scripts/train.py \
+  --batch_size 8 \
+  --gradient_accumulation_steps 8
+```

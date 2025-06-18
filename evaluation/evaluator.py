@@ -33,10 +33,9 @@ class VLMEvaluator:
         self.device = torch.device("cuda" if config.get("use_cuda", True) and torch.cuda.is_available() else "cpu")
         self.model.to(self.device)
         
-        # 设置模型的prompt策略，确保与训练一致
-        prompt_strategy = config.get("prompt_strategy", "training_style")
+        # 设置模型使用与训练时一致的prompt格式
         if hasattr(self.model, 'set_prompt_strategy'):
-            self.model.set_prompt_strategy(prompt_strategy)
+            self.model.set_prompt_strategy("training_style")
         
         # 生成配置
         self.max_generation_length = config.get("max_generation_length", 50)
@@ -111,8 +110,8 @@ class VLMEvaluator:
             for batch in tqdm(self.test_loader, desc="Evaluating"):
                 # 移动到设备
                 pixel_values = batch["pixel_values"].to(self.device)
-                batch_image_ids = batch["image_ids"]
-                batch_captions = batch["captions"]
+                batch_image_ids = batch["image_id"]
+                batch_captions = batch["caption"]
                 
                 # 生成描述
                 generated_captions = self.model.generate_caption(
@@ -131,7 +130,8 @@ class VLMEvaluator:
                     # 如果有COCO数据集对象，获取该图像的所有描述
                     if hasattr(self.test_loader.dataset, 'dataset') and hasattr(self.test_loader.dataset.dataset, 'coco'):
                         coco = self.test_loader.dataset.dataset.coco
-                        ann_ids = coco.getAnnIds(imgIds=img_id)
+                        img_id_int = int(img_id.item()) if hasattr(img_id, 'item') else int(img_id)
+                        ann_ids = coco.getAnnIds(imgIds=img_id_int)
                         anns = coco.loadAnns(ann_ids)
                         ref_captions = [ann['caption'] for ann in anns]
                     else:
@@ -139,7 +139,8 @@ class VLMEvaluator:
                         ref_captions = [caption]
                     
                     references.append(ref_captions)
-                    image_ids.append(img_id)
+                    img_id_for_list = int(img_id.item()) if hasattr(img_id, 'item') else int(img_id)
+                    image_ids.append(img_id_for_list)
         
         print(f"Generated {len(predictions)} predictions")
         return predictions, references, image_ids

@@ -5,6 +5,8 @@ import torch
 import json
 from pathlib import Path
 
+os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
@@ -39,7 +41,7 @@ def setup_data(config):
     language_model_name = config["language_model_name"]
     
     print(f"Loading image processor: {vision_model_name}")
-    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
+    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=True)
     
     print(f"Loading tokenizer: {language_model_name}")
     try:
@@ -84,9 +86,6 @@ def main():
     parser.add_argument("--temperature", type=float, help="采样温度")
     parser.add_argument("--save_predictions", action="store_true", default=True, help="保存预测结果")
     parser.add_argument("--compute_loss", action="store_true", help="计算测试损失")
-    parser.add_argument("--prompt_strategy", type=str, default="training_style",
-                       choices=["simple", "guided", "descriptive", "caption", "training_style"],
-                       help="Prompt策略选择")
     
     args = parser.parse_args()
     
@@ -119,8 +118,6 @@ def main():
         config["temperature"] = args.temperature
     if args.save_predictions:
         config["save_predictions"] = True
-    if args.prompt_strategy:
-        config["prompt_strategy"] = args.prompt_strategy
     
     # 验证配置
     config = validate_config(config)

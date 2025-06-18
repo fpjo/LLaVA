@@ -225,7 +225,8 @@ class VLMTrainer:
                 
                 # 保存检查点
                 if self.global_step % self.save_steps == 0:
-                    self._save_model(f"step_{self.global_step}")
+                    # self._save_model(f"step_{self.global_step}")
+                    pass
             
             # 更新进度条
             avg_loss = total_loss / num_batches * self.gradient_accumulation_steps

@@ -127,19 +127,6 @@ class VisionLanguageModel(nn.Module):
                         num_beams: int = 4,
                         do_sample: bool = False,
                         temperature: float = 1.0) -> List[str]:
-        """
-        生成图像描述
-        
-        Args:
-            pixel_values: 图像像素值
-            max_length: 最大生成长度
-            num_beams: beam search数量
-            do_sample: 是否采样
-            temperature: 温度参数
-            
-        Returns:
-            生成的描述文本列表
-        """
         self.eval()
         batch_size = pixel_values.size(0)
         device = pixel_values.device
@@ -150,23 +137,16 @@ class VisionLanguageModel(nn.Module):
             language_features = self.connector(vision_features)
             
             if language_features.dim() == 3:
-                language_features = language_features.mean(dim=1)
-        
-        # 创建输入序列，添加适当的prompt引导完整句子生成
-        # 可以选择不同的prompt策略
-        prompt_strategies = {
-            "simple": f"{self.vision_token}",
-            "guided": f"{self.vision_token} A",  
-            "descriptive": f"{self.vision_token} This image shows",
-            "caption": f"{self.vision_token} Caption:",
-            "training_style": f"{self.vision_token}",  # 与训练时格式一致
-        }
-        
-        # 优先使用与训练格式一致的策略，提供配置选项
-        strategy = getattr(self, 'prompt_strategy', 'training_style')
-        prompt = prompt_strategies.get(strategy, prompt_strategies["training_style"])
+                pass
+            elif language_features.dim() == 2:
+                language_features = language_features.unsqueeze(1)
+            else:
+                raise ValueError(f"Unexpected language_features shape: {language_features.shape}")
+                    
+       
+        prompt = f"USER: {self.vision_token}\nDescribe the image in detail.\nASSISTANT:"
         input_ids = self.language_model.tokenizer.encode(
-            prompt, return_tensors="pt", add_special_tokens=False
+            prompt, return_tensors="pt", add_special_tokens=True
         ).to(device)
         input_ids = input_ids.expand(batch_size, -1)
         
@@ -181,25 +161,47 @@ class VisionLanguageModel(nn.Module):
         
         # 替换vision token
         vision_token_positions = (input_ids == self.vision_token_id)
+        
         for i in range(batch_size):
             vision_positions = vision_token_positions[i]
             if vision_positions.any():
-                inputs_embeds[i, vision_positions] = language_features[i].unsqueeze(0).expand(
+                if language_features.dim() == 3:
+                    # [batch, seq_len, hidden] -> 使用所有序列位置或选择第一个
+                    if language_features.shape[1] == 1:
+                        # 如果序列长度为1，直接使用
+                        vision_embeds = language_features[i, 0, :].unsqueeze(0)
+                    else:
+                        # 如果序列长度>1，可能需要平均池化或选择特定位置
+                        vision_embeds = language_features[i].mean(dim=0, keepdim=True)  # 平均池化
+                inputs_embeds[i, vision_positions] = vision_embeds.expand(
                     vision_positions.sum(), -1
                 )
+            else:
+                print(f"Debug: No vision tokens found in input_ids for batch {i}")
+                print(f"Debug: input_ids[{i}] = {input_ids[i]}")
+                print(f"Debug: Decoded prompt: '{self.language_model.tokenizer.decode(input_ids[i])}')")
         
         # 生成
         with torch.no_grad():
-            outputs = self.language_model.language_model.generate(
-                inputs_embeds=inputs_embeds,
-                attention_mask=attention_mask,
-                max_length=max_length,
+            from transformers import GenerationConfig
+            gen_config = GenerationConfig(
+                max_new_tokens=max_length,
                 num_beams=num_beams,
                 do_sample=do_sample,
-                temperature=temperature,
                 pad_token_id=self.language_model.tokenizer.pad_token_id,
-                eos_token_id=self.language_model.tokenizer.eos_token_id
+                eos_token_id=self.language_model.tokenizer.eos_token_id,
             )
+            
+            original_config = self.language_model.language_model.generation_config
+            self.language_model.language_model.generation_config = gen_config
+            
+            try:
+                outputs = self.language_model.language_model.generate(
+                    inputs_embeds=inputs_embeds,
+                    attention_mask=attention_mask,
+                )
+            finally:
+                self.language_model.language_model.generation_config = original_config
         
         # 解码生成的文本
         captions = []
@@ -251,24 +253,8 @@ class VisionLanguageModel(nn.Module):
         return model
     
     def set_prompt_strategy(self, strategy: str = "training_style"):
-        """
-        设置prompt策略
-        
-        Args:
-            strategy: 策略名称，可选:
-                - "simple": "<vision>"
-                - "guided": "<vision> A"  
-                - "descriptive": "<vision> This image shows"
-                - "caption": "<vision> Caption:"
-                - "training_style": "<vision>" (与训练时格式一致，推荐)
-        """
-        valid_strategies = ["simple", "guided", "descriptive", "caption", "training_style"]
-        if strategy not in valid_strategies:
-            print(f"Warning: Invalid strategy '{strategy}'. Using 'training_style' instead.")
-            strategy = "training_style"
-        
-        self.prompt_strategy = strategy
-        print(f"Prompt strategy set to: {strategy}")
+        self.prompt_strategy = "training_style"
+        print(f"Prompt strategy set to: training_style (fixed for consistency)")
 
 
 def create_vlm_model(config: Dict[str, Any]) -> VisionLanguageModel:

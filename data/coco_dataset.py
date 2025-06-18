@@ -95,8 +95,8 @@ class COCOCaptionDataset(Dataset):
         )['pixel_values'].squeeze(0)
         
         # 处理文本
-        # 格式: "<vision> [caption]"
-        text = f"{self.vision_token} {caption}"
+        # 使用标准LLaVA对话格式
+        text = f"USER: {self.vision_token}\nDescribe the image in detail.\nASSISTANT: {caption}"
         
         # 编码文本
         encoding = self.tokenizer(
@@ -234,17 +234,13 @@ def create_data_loaders(config: Dict[str, Any],
         val_dataset, [val_size - test_size, test_size]
     )
     
-    # 导入collate_fn
-    from .data_utils import collate_fn
     
-    # 创建数据加载器
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
         shuffle=True,
         num_workers=num_workers,
         pin_memory=True,
-        collate_fn=collate_fn
     )
     
     val_loader = DataLoader(
@@ -253,7 +249,6 @@ def create_data_loaders(config: Dict[str, Any],
         shuffle=False,
         num_workers=num_workers,
         pin_memory=True,
-        collate_fn=collate_fn
     )
     
     test_loader = DataLoader(
@@ -262,7 +257,6 @@ def create_data_loaders(config: Dict[str, Any],
         shuffle=False,
         num_workers=num_workers,
         pin_memory=True,
-        collate_fn=collate_fn
     )
     
     return train_loader, val_loader, test_loader

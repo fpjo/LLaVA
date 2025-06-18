@@ -5,6 +5,7 @@ model:
   # 视觉编码器配置
   vision_model_name: "microsoft/resnet-50"  # 或 "google/vit-base-patch16-224"
   freeze_vision_backbone: true
+  use_fast_image_processor: true  # 使用快速图像处理器
   
   # 语言模型配置  
   language_model_name: "microsoft/DialoGPT-small"  # 或 "Qwen/Qwen2-0.5B"

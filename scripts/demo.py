@@ -11,6 +11,9 @@ from pathlib import Path
 from PIL import Image
 import numpy as np
 
+# 设置transformers日志级别为error，抑制警告信息
+os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+
 # 添加项目根目录到路径
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
@@ -61,7 +64,7 @@ def test_data_processing(model):
         vision_model_name = DEFAULT_CONFIG["vision_model_name"]
         language_model_name = DEFAULT_CONFIG["language_model_name"]
         
-        image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
+        image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=True)
         tokenizer = AutoTokenizer.from_pretrained(language_model_name)
         
         # 设置pad_token
@@ -153,13 +156,12 @@ def test_generation(model, pixel_values):
             do_sample=False
         )
         
-        print(f"✓ Caption generation successful")
-        print(f"  Generated caption: '{generated_captions[0]}'")
+        print(f"Generated caption: '{generated_captions[0]}'")
         
         return True
         
     except Exception as e:
-        print(f"✗ Caption generation failed: {e}")
+        print(f"Caption generation failed: {e}")
         return False
 
 

@@ -12,6 +12,9 @@ from pathlib import Path
 from PIL import Image
 import glob
 
+# 设置transformers日志级别为error，抑制警告信息
+os.environ["TRANSFORMERS_VERBOSITY"] = "error"
+
 # 添加项目根目录到路径
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
@@ -47,7 +50,7 @@ def load_model_and_processors(model_path):
     vision_model_name = config["vision_model_name"]
     language_model_name = config["language_model_name"]
     
-    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=False)
+    image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=True)
     
     try:
         tokenizer = AutoTokenizer.from_pretrained(language_model_name)
@@ -68,7 +71,7 @@ def load_model_and_processors(model_path):
     return model, image_processor, tokenizer, config
 
 
-def process_single_image(image_path, model, image_processor, config, device):
+def process_single_image(image_path, model, image_processor, tokenizer, config, device):
     """
     处理单张图像
     
@@ -76,6 +79,7 @@ def process_single_image(image_path, model, image_processor, config, device):
         image_path: 图像路径
         model: VLM模型
         image_processor: 图像处理器
+        tokenizer: 分词器
         config: 配置
         device: 设备
         
@@ -83,24 +87,38 @@ def process_single_image(image_path, model, image_processor, config, device):
         generated_caption: 生成的描述
     """
     try:
+        print(f"    Loading image...")
         # 加载和预处理图像
         image = Image.open(image_path).convert('RGB')
+        print(f"    Image size: {image.size}")
+        
         pixel_values = image_processor(image, return_tensors="pt")['pixel_values'].to(device)
+        print(f"    Pixel values shape: {pixel_values.shape}")
         
         # 生成描述
+        print(f"    Generating caption...")
         with torch.no_grad():
-            generated_captions = model.generate_caption(
-                pixel_values=pixel_values,
-                max_length=config.get("max_generation_length", 50),
-                num_beams=config.get("num_beams", 4),
-                do_sample=config.get("do_sample", False),
-                temperature=config.get("temperature", 1.0)
-            )
+            try:
+                generated_captions = model.generate_caption(
+                    pixel_values=pixel_values,
+                    max_length=config.get("max_generation_length", 50),
+                    num_beams=config.get("num_beams", 4),
+                    do_sample=config.get("do_sample", False),
+                    temperature=config.get("temperature", 1.0)
+                )
+                return generated_captions[0] if generated_captions else None
+            except Exception as gen_error:
+                print(f"Generation error: {gen_error}")
+                print(f"Error type: {type(gen_error).__name__}")
+                import traceback
+                traceback.print_exc()
+                return None
         
-        return generated_captions[0]
-    
     except Exception as e:
-        print(f"Error processing image {image_path}: {e}")
+        print(f"    Image processing error: {e}")
+        print(f"    Error type: {type(e).__name__}")
+        import traceback
+        traceback.print_exc()
         return None
 
 
@@ -120,9 +138,6 @@ def main():
     parser.add_argument("--num_beams", type=int, default=4, help="beam search数量")
     parser.add_argument("--do_sample", action="store_true", help="使用采样生成")
     parser.add_argument("--temperature", type=float, default=1.0, help="采样温度")
-    parser.add_argument("--prompt_strategy", type=str, default="training_style", 
-                       choices=["simple", "guided", "descriptive", "caption", "training_style"],
-                       help="Prompt策略选择")
     
     # 输出参数
     parser.add_argument("--output_file", type=str, help="输出文件路径")
@@ -151,11 +166,9 @@ def main():
     model.to(device)
     model.eval()
     
-    # 设置prompt策略
     if hasattr(model, 'set_prompt_strategy'):
-        model.set_prompt_strategy(args.prompt_strategy)
+        model.set_prompt_strategy("training_style")
     
-    # 更新配置
     config.update({
         "max_generation_length": args.max_length,
         "num_beams": args.num_beams,
@@ -188,13 +201,12 @@ def main():
     
     print(f"Found {len(image_paths)} images to process")
     
-    # 处理图像
     results = []
     
     for i, image_path in enumerate(image_paths):
         print(f"Processing image {i+1}/{len(image_paths)}: {os.path.basename(image_path)}")
         
-        caption = process_single_image(image_path, model, image_processor, config, device)
+        caption = process_single_image(image_path, model, image_processor, tokenizer, config, device)
         
         if caption:
             result = {
@@ -203,7 +215,6 @@ def main():
                 "caption": caption
             }
             results.append(result)
-            
             print(f"  Generated: {caption}")
         else:
             print(f"  Failed to generate caption")

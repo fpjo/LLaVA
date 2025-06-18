@@ -14,7 +14,8 @@ class VisionEncoder(nn.Module):
     
     def __init__(self, 
                  model_name: str = "microsoft/resnet-50",
-                 freeze_backbone: bool = True):
+                 freeze_backbone: bool = True,
+                 use_fast_image_processor: bool = True):
         super().__init__()
         
         self.model_name = model_name
@@ -31,7 +32,10 @@ class VisionEncoder(nn.Module):
             raise ValueError(f"Unsupported vision model: {model_name}")
         
         # 加载图像处理器
-        self.image_processor = AutoImageProcessor.from_pretrained(model_name, use_fast=False)
+        self.image_processor = AutoImageProcessor.from_pretrained(
+            model_name, 
+            use_fast=use_fast_image_processor
+        )
         
         # 冻结主干网络
         if freeze_backbone:
@@ -81,5 +85,6 @@ def get_vision_encoder(config: Dict[str, Any]) -> VisionEncoder:
     """
     return VisionEncoder(
         model_name=config.get("vision_model_name", "microsoft/resnet-50"),
-        freeze_backbone=config.get("freeze_vision_backbone", True)
+        freeze_backbone=config.get("freeze_vision_backbone", True),
+        use_fast_image_processor=config.get("use_fast_image_processor", True)
     )
