@@ -1,6 +1,7 @@
 data/coco/annotations/
 data/coco/train2017/
 data/coco/val2017/
+data/coco/test2017/
 *.zip
 # Python cache
 __pycache__/
