@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 from transformers import (
-    ResNetModel, ViTModel, 
+    ResNetModel, ViTModel, SwinModel,
     AutoImageProcessor, AutoConfig
 )
 from typing import Dict, Any, Optional
@@ -27,6 +27,9 @@ class VisionEncoder(nn.Module):
             self.hidden_size = self.vision_model.config.hidden_sizes[-1]
         elif "vit" in model_name.lower():
             self.vision_model = ViTModel.from_pretrained(model_name)
+            self.hidden_size = self.vision_model.config.hidden_size
+        elif "swin" in model_name.lower():
+            self.vision_model = SwinModel.from_pretrained(model_name)
             self.hidden_size = self.vision_model.config.hidden_size
         else:
             raise ValueError(f"Unsupported vision model: {model_name}")
