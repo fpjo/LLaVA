@@ -7,9 +7,6 @@ from .connector import get_connector
 
 
 class VisionLanguageModel(nn.Module):
-    """
-    完整的视觉语言模型
-    """
     
     def __init__(self, config: Dict[str, Any]):
         super().__init__()
@@ -36,7 +33,6 @@ class VisionLanguageModel(nn.Module):
         self.start_token = "<s>"
         self.end_token = "</s>"
         
-        # 添加特殊token到分词器
         special_tokens = [self.vision_token]
         self.language_model.tokenizer.add_special_tokens({
             'additional_special_tokens': special_tokens
@@ -52,18 +48,6 @@ class VisionLanguageModel(nn.Module):
                 input_ids: torch.Tensor,
                 attention_mask: torch.Tensor,
                 labels: Optional[torch.Tensor] = None) -> Dict[str, torch.Tensor]:
-        """
-        前向传播
-        
-        Args:
-            pixel_values: 图像像素值
-            input_ids: 文本token ids
-            attention_mask: 注意力掩码
-            labels: 标签（用于计算损失）
-            
-        Returns:
-            包含logits和loss的字典
-        """
         # 编码图像
         vision_features = self.vision_encoder(pixel_values)  # [B, vision_hidden]
         
@@ -78,8 +62,7 @@ class VisionLanguageModel(nn.Module):
         vision_token_positions = (input_ids == self.vision_token_id)
         
         if vision_token_positions.any():
-            # 替换vision token为视觉特征
-            # 这里简化处理，将视觉特征加入到输入嵌入中
+            # 替换vision token为视觉特征, 将视觉特征加入到输入嵌入中
             inputs_embeds = self.language_model.language_model.get_input_embeddings()(input_ids)
             
             # 如果连接器输出多个查询
@@ -182,6 +165,7 @@ class VisionLanguageModel(nn.Module):
                 print(f"Debug: Decoded: '{self.language_model.tokenizer.decode(input_ids[i])}')")
         
         # 生成
+        do_sample = True
         with torch.no_grad():
             outputs = self.language_model.language_model.generate(
                 inputs_embeds=inputs_embeds,
@@ -189,10 +173,11 @@ class VisionLanguageModel(nn.Module):
                 max_new_tokens=max_length,
                 num_beams=num_beams,
                 do_sample=do_sample,
-                temperature=temperature if do_sample else None,
-                top_p=1.0,
-                repetition_penalty=1.2, 
-                no_repeat_ngram_size=3,  
+                # temperature=temperature if do_sample else None,
+                temperature=0.3,
+                top_p=0.9,
+                repetition_penalty=1.3, 
+                no_repeat_ngram_size=2,  
                 pad_token_id=self.language_model.tokenizer.pad_token_id,
                 eos_token_id=self.language_model.tokenizer.eos_token_id,
             )

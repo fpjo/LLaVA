@@ -83,7 +83,7 @@ def process_single_image(image_path, model, image_processor, tokenizer, config, 
             try:
                 generated_captions = model.generate_caption(
                     pixel_values=pixel_values,
-                    max_length=config.get("max_generation_length", 128),
+                    max_length=config.get("max_generation_length", 50),
                     num_beams=config.get("num_beams", 4),
                     do_sample=config.get("do_sample", False),
                     temperature=config.get("temperature", 1.0)
