@@ -128,6 +128,107 @@ class AttentionConnector(nn.Module):
         return output
 
 
+class QFormerBlock(nn.Module):
+    """A single block of the Q-Former."""
+    def __init__(self, dim, num_heads, dropout=0.1):
+        super().__init__()
+        self.self_attention = nn.MultiheadAttention(embed_dim=dim, num_heads=num_heads, dropout=dropout, batch_first=True)
+        self.cross_attention = nn.MultiheadAttention(embed_dim=dim, num_heads=num_heads, dropout=dropout, batch_first=True)
+        self.ffn = nn.Sequential(
+            nn.Linear(dim, dim * 4),
+            nn.GELU(),
+            nn.Linear(dim * 4, dim),
+            nn.Dropout(dropout)
+        )
+        self.norm1 = nn.LayerNorm(dim)
+        self.norm2 = nn.LayerNorm(dim)
+        self.norm3 = nn.LayerNorm(dim)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, query, vision_features):
+        # Self-attention on queries
+        q2 = self.self_attention(query, query, query)[0]
+        query = query + self.dropout(q2)
+        query = self.norm1(query)
+
+        # Cross-attention with vision features
+        if vision_features.dim() == 2:
+            vision_features = vision_features.unsqueeze(1)
+
+        q2 = self.cross_attention(query, vision_features, vision_features)[0]
+        query = query + self.dropout(q2)
+        query = self.norm2(query)
+
+        # Feed-forward network
+        q2 = self.ffn(query)
+        query = query + self.dropout(q2)
+        query = self.norm3(query)
+        return query
+
+
+class QFormerConnector(nn.Module):
+    """
+    Q-Former连接器，使用可学习的查询向量与视觉特征进行交互
+    """
+    def __init__(self,
+                 vision_hidden_size: int,
+                 language_hidden_size: int,
+                 num_queries: int = 32,
+                 num_layers: int = 6,
+                 num_heads: int = 8,
+                 dropout: float = 0.1):
+        super().__init__()
+
+        self.query_embeddings = nn.Parameter(
+            torch.randn(1, num_queries, language_hidden_size)
+        )
+
+        self.vision_proj = nn.Linear(vision_hidden_size, language_hidden_size)
+
+        self.blocks = nn.ModuleList(
+            [QFormerBlock(language_hidden_size, num_heads, dropout) for _ in range(num_layers)]
+        )
+
+        self._init_weights()
+
+    def _init_weights(self):
+        """初始化权重"""
+        nn.init.xavier_uniform_(self.query_embeddings)
+        for module in self.modules():
+            if isinstance(module, nn.Linear):
+                nn.init.xavier_uniform_(module.weight)
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
+            elif isinstance(module, nn.LayerNorm):
+                module.bias.data.zero_()
+                module.weight.data.fill_(1.0)
+
+
+    def forward(self, vision_features: torch.Tensor) -> torch.Tensor:
+        """
+        前向传播
+
+        Args:
+            vision_features: 视觉特征 [batch_size, vision_hidden_size] or [batch_size, seq_len, vision_hidden_size]
+
+        Returns:
+            language_features: 语言特征 [batch_size, num_queries, language_hidden_size]
+        """
+        batch_size = vision_features.size(0)
+
+        # 投影视觉特征
+        vision_features = self.vision_proj(vision_features)
+
+        # 扩展查询
+        queries = self.query_embeddings.expand(batch_size, -1, -1)
+
+        # Q-Former blocks
+        for block in self.blocks:
+            queries = block(queries, vision_features)
+
+        return queries
+
+
 def get_connector(config: Dict[str, Any], 
                   vision_hidden_size: int, 
                   language_hidden_size: int) -> nn.Module:
@@ -147,6 +248,15 @@ def get_connector(config: Dict[str, Any],
             language_hidden_size=language_hidden_size,
             num_queries=config.get("connector_num_queries", 32),
             num_heads=config.get("connector_num_heads", 8)
+        )
+    elif connector_type == "q_former":
+        return QFormerConnector(
+            vision_hidden_size=vision_hidden_size,
+            language_hidden_size=language_hidden_size,
+            num_queries=config.get("q_former_num_queries", 32),
+            num_layers=config.get("q_former_num_layers", 6),
+            num_heads=config.get("q_former_num_heads", 8),
+            dropout=config.get("q_former_dropout", 0.1)
         )
     else:
         raise ValueError(f"Unsupported connector type: {connector_type}")

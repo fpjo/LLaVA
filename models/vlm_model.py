@@ -56,30 +56,35 @@ class VisionLanguageModel(nn.Module):
         
         # 处理文本输入
         batch_size = input_ids.size(0)
-        device = input_ids.device
         
         # 找到vision token的位置
         vision_token_positions = (input_ids == self.vision_token_id)
         
         if vision_token_positions.any():
-            # 替换vision token为视觉特征, 将视觉特征加入到输入嵌入中
             inputs_embeds = self.language_model.language_model.get_input_embeddings()(input_ids)
             
-            # 如果连接器输出多个查询
-            if language_features.dim() == 3:
-                # 平均池化或取第一个查询
-                language_features = language_features.mean(dim=1)  # [B, language_hidden]
+            if language_features.dim() == 3:  # Q-Former case
+                num_queries = language_features.shape[1]
+                for i in range(batch_size):
+                    vision_pos = torch.where(vision_token_positions[i])[0]
+                    if len(vision_pos) == 0:
+                        continue
+                    
+                    # 如果vision token数量和query数量不匹配，则进行平均池化
+                    if len(vision_pos) != num_queries:
+                        pooled_features = language_features[i].mean(dim=0, keepdim=True).expand(len(vision_pos), -1)
+                        inputs_embeds[i, vision_pos] = pooled_features.to(inputs_embeds.dtype)
+                    else:
+                        inputs_embeds[i, vision_pos] = language_features[i].to(inputs_embeds.dtype)
             
-            # 确保数据类型一致
-            language_features = language_features.to(inputs_embeds.dtype)
-            
-            # 替换vision token位置的嵌入
-            for i in range(batch_size):
-                vision_positions = vision_token_positions[i]
-                if vision_positions.any():
-                    inputs_embeds[i, vision_positions] = language_features[i].unsqueeze(0).expand(
-                        vision_positions.sum(), -1
-                    )
+            else:  # MLP or AttentionConnector case
+                language_features = language_features.to(inputs_embeds.dtype)
+                for i in range(batch_size):
+                    vision_pos = vision_token_positions[i]
+                    if vision_pos.any():
+                        inputs_embeds[i, vision_pos] = language_features[i].unsqueeze(0).expand(
+                            vision_pos.sum(), -1
+                        )
             
             # 使用嵌入进行前向传播
             outputs = self.language_model.language_model(
@@ -119,15 +124,14 @@ class VisionLanguageModel(nn.Module):
             vision_features = self.vision_encoder(pixel_values)
             language_features = self.connector(vision_features)
             
-            if language_features.dim() == 3:
-                pass
-            elif language_features.dim() == 2:
-                language_features = language_features.unsqueeze(1)
-            else:
-                raise ValueError(f"Unexpected language_features shape: {language_features.shape}")
-                    
+        # 根据连接器类型准备prompt
+        if self.config.get("connector_type") == "q_former":
+            num_queries = self.config.get("q_former_num_queries", 32)
+            vision_tokens = self.vision_token * num_queries
+        else:
+            vision_tokens = self.vision_token
        
-        prompt = f"USER: {self.vision_token}\nDescribe the image in detail.\nASSISTANT:"
+        prompt = f"USER: {vision_tokens}\nDescribe the image in detail.\nASSISTANT:"
         input_ids = self.language_model.tokenizer.encode(
             prompt, return_tensors="pt", add_special_tokens=False
         ).to(device)
@@ -142,27 +146,23 @@ class VisionLanguageModel(nn.Module):
         vision_token_positions = (input_ids == self.vision_token_id)
         
         for i in range(batch_size):
-            vision_positions = vision_token_positions[i]
-            if vision_positions.any():
-                if language_features.dim() == 3:
-                    # 处理多序列情况
-                    if language_features.shape[1] == 1:
-                        vision_embeds = language_features[i, 0, :].unsqueeze(0)
-                    else:
-                        # 使用平均池化
-                        vision_embeds = language_features[i].mean(dim=0, keepdim=True)
-                else:
-                    # 二维情况
-                    vision_embeds = language_features[i].unsqueeze(0)
-                
-                # 替换vision token位置的嵌入
-                inputs_embeds[i, vision_positions] = vision_embeds.expand(
-                    vision_positions.sum(), -1
-                )
-            else:
+            vision_pos = torch.where(vision_token_positions[i])[0]
+            if len(vision_pos) == 0:
                 print(f"Warning: No vision tokens found in input_ids for batch {i}")
-                print(f"Debug: input_ids[{i}] = {input_ids[i]}")
-                print(f"Debug: Decoded: '{self.language_model.tokenizer.decode(input_ids[i])}')")
+                continue
+
+            if language_features.dim() == 3: # Q-Former
+                num_queries = language_features.shape[1]
+                if len(vision_pos) != num_queries:
+                    # Mismatch, fall back to average pooling
+                    pooled_features = language_features[i].mean(dim=0, keepdim=True).expand(len(vision_pos), -1)
+                    inputs_embeds[i, vision_pos] = pooled_features
+                else:
+                    inputs_embeds[i, vision_pos] = language_features[i]
+            elif language_features.dim() == 2: # MLP / Attention
+                inputs_embeds[i, vision_pos] = language_features[i].unsqueeze(0).expand(len(vision_pos), -1)
+            else:
+                raise ValueError(f"Unexpected language_features shape: {language_features.shape}")
         
         # 生成
         do_sample = True
