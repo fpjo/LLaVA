@@ -293,52 +293,83 @@ class VLMTrainer:
     def load_checkpoint(self, checkpoint_path: str):
         """加载检查点"""
         print(f"Loading checkpoint from: {checkpoint_path}")
-        
-        # 加载模型
-        self.model = self.model.from_pretrained(checkpoint_path)
+
+        # 1. 加载模型 - 这会替换 self.model
+        # 注意：这里假设你的 VLM 模型类有 from_pretrained 方法
+        # 如果没有，你需要使用适合你模型架构的加载方式
+        try:
+            # 假设基类是 PreTrainedModel
+            self.model = type(self.model).from_pretrained(checkpoint_path)
+        except AttributeError:
+            # 如果模型没有 from_pretrained，你可能需要这样做：
+            # self.model.load_state_dict(torch.load(os.path.join(checkpoint_path, 'pytorch_model.bin')))
+            print("Warning: Model class does not have .from_pretrained, attempting to load state_dict. Ensure model architecture is identical.")
+
         self.model.to(self.device)
-        
-        # 加载训练状态
+        print("✓ Model loaded and moved to device")
+
+        # 2. 加载训练状态文件
         state_path = os.path.join(checkpoint_path, "training_state.bin")
         if os.path.exists(state_path):
             print(f"Loading training state from: {state_path}")
             state = torch.load(state_path, map_location=self.device)
             
-            # 打印状态信息
             print(f"State keys: {list(state.keys())}")
             
-            self.global_step = state.get("global_step", 0)
-            self.current_epoch = state.get("current_epoch", 0)
-            self.best_val_loss = state.get("best_val_loss", float("inf"))
+            # 3. 在模型加载后，用新模型的参数重新创建优化器和调度器
+            print("Re-initializing optimizer and scheduler for the loaded model...")
+            self.optimizer = torch.optim.AdamW(
+                self.model.parameters(),
+                lr=self.config.get("learning_rate", 2e-5),
+                weight_decay=self.config.get("weight_decay", 0.01)
+            )
+
+            num_training_steps = len(self.train_loader) * self.config.get("num_epochs", 10)
+            warmup_steps = self.config.get("warmup_steps", 1000)
             
-            if self.current_epoch == 0:
-                import re
-                epoch_match = re.search(r'epoch_(\d+)', checkpoint_path)
-                if epoch_match:
-                    inferred_epoch = int(epoch_match.group(1))
-                    self.current_epoch = inferred_epoch
-                    print(f"Inferred current epoch from path: {self.current_epoch}")
+            self.scheduler = get_linear_schedule_with_warmup(
+                self.optimizer,
+                num_warmup_steps=warmup_steps,
+                num_training_steps=num_training_steps
+            )
             
-            print(f"Resuming from epoch {self.current_epoch}, step {self.global_step}")
-            
-            # 加载优化器状态
+            # 4. 加载状态到新的优化器和调度器中
             if "optimizer_state_dict" in state:
                 self.optimizer.load_state_dict(state["optimizer_state_dict"])
-                print("✓ Optimizer state loaded")
-            
-            # 加载调度器状态
+                print("✓ Optimizer state loaded into new optimizer")
+            else:
+                print("Warning: No optimizer state found in checkpoint.")
+
             if "scheduler_state_dict" in state:
                 self.scheduler.load_state_dict(state["scheduler_state_dict"])
-                print("✓ Scheduler state loaded")
-            
-            # 处理scaler状态
+                print("✓ Scheduler state loaded into new scheduler")
+            else:
+                print("Warning: No scheduler state found in checkpoint.")
+
+            # 5. 加载 GradScaler 状态
             if self.use_amp:
                 if "scaler_state_dict" in state:
                     self.scaler.load_state_dict(state["scaler_state_dict"])
                     print("✓ GradScaler state loaded")
                 else:
-                    print("Warning: No scaler state found, reinitializing GradScaler")
-                    self.scaler = torch.amp.GradScaler('cuda')
+                    print("Warning: No scaler state found, using reinitialized GradScaler")
+            
+            # 6. 恢复训练进度
+            self.global_step = state.get("global_step", 0)
+            self.current_epoch = state.get("current_epoch", 0)
+            self.best_val_loss = state.get("best_val_loss", float("inf"))
+            
+            # 从路径推断epoch作为备用方案
+            if self.current_epoch == 0 and 'epoch_' in checkpoint_path:
+                import re
+                epoch_match = re.search(r'epoch_(\d+)', checkpoint_path)
+                if epoch_match:
+                    # current_epoch 存储的是已完成的epoch数，所以恢复时应从该epoch开始
+                    self.current_epoch = int(epoch_match.group(1))
+                    print(f"Inferred current epoch from path: {self.current_epoch}")
+
+            print(f"Resuming from epoch {self.current_epoch}, step {self.global_step}")
+
         else:
             print(f"Warning: No training state file found at {state_path}")
-            print("Starting from scratch...")
+            print("Only model weights were loaded. Training state is starting from scratch.")

@@ -28,7 +28,7 @@ model:
 data:
   data_dir: "data/coco"
   max_length: 128
-  batch_size: 28
+  batch_size: 24
   num_workers: 4
   vision_token: "<vision>"
 
@@ -44,7 +44,7 @@ training:
   eval_steps: 500
   logging_steps: 100
   save_total_limit: 3
-  output_dir: "checkpoints/swin_cnn_qwen0.6B"
+  output_dir: "checkpoints"
   run_name: "vlm_coco_caption"
   seed: 42
 
