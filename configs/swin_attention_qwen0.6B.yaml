@@ -1,0 +1,73 @@
+# 默认配置文件 - COCO图像描述生成
+
+# 模型配置
+model:
+  # 视觉编码器配置
+  vision_model_name: "microsoft/swin-base-patch4-window7-224"  # 或 "google/vit-base-patch16-224"
+  freeze_vision_backbone: true
+  use_fast_image_processor: true  # 使用快速图像处理器
+  
+  # 语言模型配置  
+  language_model_name: "Qwen/Qwen3-0.6B-Base"  # 或 "Qwen/Qwen2-0.5B"
+  freeze_llm: true
+  use_lora: true
+  lora_rank: 16 # default 8
+  
+  # 连接器配置
+  connector_type: "attention"  # 或 "attention"
+  connector_hidden_size: 512
+  connector_num_layers: 2
+  connector_dropout: 0.1
+  connector_num_queries: 32
+  connector_num_heads: 8
+  
+  # 特殊token
+  vision_token: "<vision>"
+
+# 数据配置
+data:
+  data_dir: "data/coco"
+  max_length: 128
+  batch_size: 24
+  num_workers: 4
+  vision_token: "<vision>"
+
+# 训练配置
+training:
+  num_epochs: 10
+  learning_rate: 2.0e-5
+  weight_decay: 0.01
+  warmup_steps: 1000
+  gradient_accumulation_steps: 4
+  max_grad_norm: 1.0
+  save_steps: 1000
+  eval_steps: 500
+  logging_steps: 100
+  save_total_limit: 3
+  output_dir: "checkpoints/swin_attention_qwen"
+  run_name: "vlm_coco_caption"
+  seed: 42
+
+# 评估配置
+evaluation:
+  max_generation_length: 50
+  num_beams: 4
+  do_sample: false
+  temperature: 1.0
+  eval_batch_size: 32
+  save_predictions: true
+  prompt_strategy: "training_style"  # 确保与训练时一致
+
+# 硬件配置
+hardware:
+  use_cuda: true
+  mixed_precision: true
+  dataloader_pin_memory: true
+  compile_model: true  # PyTorch 2.0 compile
+
+# 日志配置
+logging:
+  use_wandb: false
+  wandb_project: "vlm-image-captioning"
+  log_level: "INFO"
+
