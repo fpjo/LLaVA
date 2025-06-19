@@ -16,9 +16,6 @@ warnings.filterwarnings("ignore", category=UserWarning, module="transformers")
 
 
 class LanguageModel(nn.Module):
-    """
-    语言模型包装器，支持LLaMA、Qwen等模型
-    """
     
     def __init__(self, 
                  model_name: str = "microsoft/DialoGPT-small",
@@ -47,7 +44,7 @@ class LanguageModel(nn.Module):
         try:
             self.language_model = AutoModelForCausalLM.from_pretrained(
                 model_name,
-                torch_dtype=torch.float32,  # 使用float32避免数据类型问题
+                torch_dtype=torch.float32, 
                 device_map="auto" if torch.cuda.is_available() else None,
                 trust_remote_code=True
             )
@@ -82,14 +79,8 @@ class LanguageModel(nn.Module):
             )
             self.language_model = get_peft_model(self.language_model, lora_config)
         
-        # 清理生成配置，移除不支持的参数
-        if hasattr(self.language_model, 'generation_config'):
-            gen_config = self.language_model.generation_config
-            # 移除可能不支持的参数
-            if hasattr(gen_config, 'top_p'):
-                delattr(gen_config, 'top_p')
-            if hasattr(gen_config, 'top_k'):
-                delattr(gen_config, 'top_k')
+        if hasattr(self.language_model, 'generation_config') and not hasattr(self.language_model.generation_config, 'top_p'):
+            self.language_model.generation_config.top_p = 1.0
     
     def _get_lora_target_modules(self):
         """获取LoRA目标模块"""
@@ -121,18 +112,6 @@ class LanguageModel(nn.Module):
                 attention_mask: torch.Tensor,
                 vision_features: Optional[torch.Tensor] = None,
                 labels: Optional[torch.Tensor] = None) -> Dict[str, torch.Tensor]:
-        """
-        前向传播
-        
-        Args:
-            input_ids: 输入token ids
-            attention_mask: 注意力掩码
-            vision_features: 视觉特征（可选）
-            labels: 标签（用于计算损失）
-            
-        Returns:
-            包含logits和loss的字典
-        """
         outputs = self.language_model(
             input_ids=input_ids,
             attention_mask=attention_mask,
@@ -151,20 +130,6 @@ class LanguageModel(nn.Module):
                  num_beams: int = 4,
                  do_sample: bool = False,
                  temperature: float = 1.0) -> torch.Tensor:
-        """
-        生成文本
-        
-        Args:
-            input_ids: 输入token ids
-            attention_mask: 注意力掩码
-            max_length: 最大生成长度
-            num_beams: beam search数量
-            do_sample: 是否采样
-            temperature: 温度参数
-            
-        Returns:
-            生成的token ids
-        """
         with torch.no_grad():
             # 构建生成参数字典，只包含必要参数
             generate_kwargs = {
@@ -190,15 +155,7 @@ class LanguageModel(nn.Module):
 
 
 def get_language_model(config: Dict[str, Any]) -> LanguageModel:
-    """
-    根据配置创建语言模型
     
-    Args:
-        config: 配置字典
-        
-    Returns:
-        LanguageModel实例
-    """
     return LanguageModel(
         model_name=config.get("language_model_name", "microsoft/DialoGPT-small"),
         use_lora=config.get("use_lora", True),

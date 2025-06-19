@@ -90,14 +90,6 @@ class VLMEvaluator:
         return metrics
     
     def _generate_predictions(self) -> Tuple[List[str], List[List[str]], List[int]]:
-        """
-        生成预测结果
-        
-        Returns:
-            predictions: 预测文本列表
-            references: 参考文本列表
-            image_ids: 图像ID列表
-        """
         self.model.eval()
         
         predictions = []

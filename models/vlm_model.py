@@ -183,26 +183,19 @@ class VisionLanguageModel(nn.Module):
         
         # 生成
         with torch.no_grad():
-            from transformers import GenerationConfig
-            gen_config = GenerationConfig(
-                max_length=max_length,
+            outputs = self.language_model.language_model.generate(
+                inputs_embeds=inputs_embeds,
+                attention_mask=attention_mask,
+                max_new_tokens=max_length,
                 num_beams=num_beams,
                 do_sample=do_sample,
-                temperature=temperature if do_sample else 1.0,
+                temperature=temperature if do_sample else None,
+                top_p=1.0,
+                repetition_penalty=1.2, 
+                no_repeat_ngram_size=3,  
                 pad_token_id=self.language_model.tokenizer.pad_token_id,
                 eos_token_id=self.language_model.tokenizer.eos_token_id,
             )
-            
-            original_config = self.language_model.language_model.generation_config
-            self.language_model.language_model.generation_config = gen_config
-            
-            try:
-                outputs = self.language_model.language_model.generate(
-                    inputs_embeds=inputs_embeds,
-                    attention_mask=attention_mask,
-                )
-            finally:
-                self.language_model.language_model.generation_config = original_config
         
         # 解码生成的文本
         captions = []
@@ -215,24 +208,18 @@ class VisionLanguageModel(nn.Module):
                 generated_ids, skip_special_tokens=True
             ).strip()
             
-            # 清理输出：移除可能的额外提示信息
             caption = full_caption
-            
-            # 如果包含ASSISTANT:标记，提取其后的内容
             if "ASSISTANT:" in caption:
                 caption = caption.split("ASSISTANT:")[-1].strip()
             
-            # 移除可能的结束标记
             if caption.endswith("</s>"):
                 caption = caption[:-4].strip()
             if caption.endswith("<|im_end|>"):
                 caption = caption[:-10].strip()
             
-            # 确保首字母大写
             if caption and not caption[0].isupper():
                 caption = caption[0].upper() + caption[1:]
             
-            # 如果仍然为空或过短，提供默认描述
             if not caption or len(caption.strip()) < 3:
                 print(f"Warning: Generated caption too short or empty for batch {i}")
                 print(f"Raw generated text: '{full_caption}'")

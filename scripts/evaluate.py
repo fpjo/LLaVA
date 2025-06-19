@@ -184,8 +184,6 @@ def main():
         main_metrics = {
             "BLEU-4": metrics.get("BLEU-4", 0.0),
             "CIDEr": metrics.get("CIDEr", 0.0),
-            "METEOR": metrics.get("METEOR", 0.0),
-            "ROUGE-L": metrics.get("ROUGE-L", 0.0)
         }
         
         print("\nMain Metrics Summary:")

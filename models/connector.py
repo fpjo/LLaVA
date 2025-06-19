@@ -66,9 +66,7 @@ class MLPConnector(nn.Module):
 
 
 class AttentionConnector(nn.Module):
-    """
-    基于注意力机制的连接器
-    """
+
     
     def __init__(self,
                  vision_hidden_size: int,
@@ -108,15 +106,6 @@ class AttentionConnector(nn.Module):
                     nn.init.zeros_(module.bias)
     
     def forward(self, vision_features: torch.Tensor) -> torch.Tensor:
-        """
-        前向传播
-        
-        Args:
-            vision_features: 视觉特征 [batch_size, vision_hidden_size]
-            
-        Returns:
-            language_features: 语言特征 [batch_size, num_queries, language_hidden_size]
-        """
         batch_size = vision_features.size(0)
         
         # 投影视觉特征
@@ -142,17 +131,6 @@ class AttentionConnector(nn.Module):
 def get_connector(config: Dict[str, Any], 
                   vision_hidden_size: int, 
                   language_hidden_size: int) -> nn.Module:
-    """
-    根据配置创建连接器
-    
-    Args:
-        config: 配置字典
-        vision_hidden_size: 视觉特征维度
-        language_hidden_size: 语言特征维度
-        
-    Returns:
-        连接器模块
-    """
     connector_type = config.get("connector_type", "mlp")
     
     if connector_type == "mlp":

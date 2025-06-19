@@ -88,78 +88,6 @@ def compute_cider_score(predictions: List[str],
         return 0.0
 
 
-def compute_meteor_score(predictions: List[str], 
-                        references: List[List[str]]) -> float:
-    """
-    计算METEOR分数
-    
-    Args:
-        predictions: 预测文本列表
-        references: 参考文本列表
-        
-    Returns:
-        METEOR分数
-    """
-    try:
-        from pycocoevalcap.meteor.meteor import Meteor
-        
-        # 准备数据格式
-        gts = {}
-        res = {}
-        
-        for i, (pred, refs) in enumerate(zip(predictions, references)):
-            res[i] = [pred]
-            gts[i] = refs
-        
-        # 计算METEOR分数
-        meteor = Meteor()
-        try:
-            score, _ = meteor.compute_score(gts, res)
-            return score
-        except (ValueError, Exception) as e:
-            print(f"Warning: METEOR computation failed: {e}")
-            print("Skipping METEOR score calculation")
-            return 0.0
-    except ImportError:
-        print("Warning: pycocoevalcap not installed, METEOR score not available")
-        return 0.0
-
-
-def compute_rouge_l_score(predictions: List[str], 
-                         references: List[List[str]]) -> float:
-    """
-    计算ROUGE-L分数
-    
-    Args:
-        predictions: 预测文本列表
-        references: 参考文本列表
-        
-    Returns:
-        ROUGE-L分数
-    """
-    try:
-        from pycocoevalcap.rouge.rouge import Rouge
-        
-        # 准备数据格式
-        gts = {}
-        res = {}
-        
-        for i, (pred, refs) in enumerate(zip(predictions, references)):
-            res[i] = [pred]
-            gts[i] = refs
-        
-        # 计算ROUGE-L分数
-        rouge = Rouge()
-        try:
-            score, _ = rouge.compute_score(gts, res)
-            return score
-        except (ValueError, Exception) as e:
-            print(f"Warning: ROUGE-L computation failed: {e}")
-            print("Skipping ROUGE-L score calculation")
-            return 0.0
-    except ImportError:
-        print("Warning: pycocoevalcap not installed, ROUGE-L score not available")
-        return 0.0
 
 
 def compute_spice_score(predictions: List[str], 
@@ -219,22 +147,11 @@ def compute_all_metrics(predictions: List[str],
     print("Computing CIDEr score...")
     cider_score = compute_cider_score(predictions, references)
     
-    print("Computing METEOR score...")
-    meteor_score = compute_meteor_score(predictions, references)
-    
-    print("Computing ROUGE-L score...")
-    rouge_l_score = compute_rouge_l_score(predictions, references)
-    
-    print("Computing SPICE score...")
-    spice_score = compute_spice_score(predictions, references)
     
     # 合并所有指标
     all_metrics = {
         **bleu_scores,
         "CIDEr": cider_score,
-        "METEOR": meteor_score,
-        "ROUGE-L": rouge_l_score,
-        "SPICE": spice_score
     }
     
     return all_metrics
@@ -290,15 +207,7 @@ def save_evaluation_results(results: Dict[str, Any],
                           save_path: str,
                           predictions: List[str] = None,
                           references: List[List[str]] = None):
-    """
-    保存评估结果
-    
-    Args:
-        results: 评估结果字典
-        save_path: 保存路径
-        predictions: 预测文本（可选）
-        references: 参考文本（可选）
-    """
+
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
     
     # 准备保存的数据
@@ -343,8 +252,7 @@ def print_metrics(metrics: Dict[str, float]):
             if key in metrics:
                 print(f"  {key}: {metrics[key]:.4f}")
     
-    # 其他主要指标
-    main_metrics = ["CIDEr", "METEOR", "ROUGE-L", "SPICE"]
+    main_metrics = ["CIDEr"]
     if any(key in metrics for key in main_metrics):
         print("\nOther Metrics:")
         for key in main_metrics:
