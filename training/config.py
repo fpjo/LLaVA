@@ -43,7 +43,7 @@ TRAINING_CONFIG = {
     "gradient_accumulation_steps": 4,
     "max_grad_norm": 1.0,
     "save_steps": 1000,
-    "eval_steps": 500,
+    "eval_steps": 5000,
     "logging_steps": 100,
     "save_total_limit": 3,
     "output_dir": "checkpoints",

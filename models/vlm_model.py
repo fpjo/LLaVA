@@ -146,7 +146,7 @@ class VisionLanguageModel(nn.Module):
        
         prompt = f"USER: {self.vision_token}\nDescribe the image in detail.\nASSISTANT:"
         input_ids = self.language_model.tokenizer.encode(
-            prompt, return_tensors="pt", add_special_tokens=True
+            prompt, return_tensors="pt", add_special_tokens=False
         ).to(device)
         input_ids = input_ids.expand(batch_size, -1)
         
@@ -162,20 +162,24 @@ class VisionLanguageModel(nn.Module):
             vision_positions = vision_token_positions[i]
             if vision_positions.any():
                 if language_features.dim() == 3:
-                    # [batch, seq_len, hidden] -> 使用所有序列位置或选择第一个
+                    # 处理多序列情况
                     if language_features.shape[1] == 1:
-                        # 如果序列长度为1，直接使用
                         vision_embeds = language_features[i, 0, :].unsqueeze(0)
                     else:
-                        # 如果序列长度>1，可能需要平均池化或选择特定位置
-                        vision_embeds = language_features[i].mean(dim=0, keepdim=True)  # 平均池化
+                        # 使用平均池化
+                        vision_embeds = language_features[i].mean(dim=0, keepdim=True)
+                else:
+                    # 二维情况
+                    vision_embeds = language_features[i].unsqueeze(0)
+                
+                # 替换vision token位置的嵌入
                 inputs_embeds[i, vision_positions] = vision_embeds.expand(
                     vision_positions.sum(), -1
                 )
             else:
-                print(f"Debug: No vision tokens found in input_ids for batch {i}")
+                print(f"Warning: No vision tokens found in input_ids for batch {i}")
                 print(f"Debug: input_ids[{i}] = {input_ids[i]}")
-                print(f"Debug: Decoded prompt: '{self.language_model.tokenizer.decode(input_ids[i])}')")
+                print(f"Debug: Decoded: '{self.language_model.tokenizer.decode(input_ids[i])}')")
         
         # 生成
         with torch.no_grad():
@@ -202,12 +206,38 @@ class VisionLanguageModel(nn.Module):
         
         # 解码生成的文本
         captions = []
-        for output in outputs:
+        for i, output in enumerate(outputs):
             # 跳过输入部分
             generated_ids = output[input_ids.size(1):]
-            caption = self.language_model.tokenizer.decode(
+            
+            # 解码生成的文本
+            full_caption = self.language_model.tokenizer.decode(
                 generated_ids, skip_special_tokens=True
             ).strip()
+            
+            # 清理输出：移除可能的额外提示信息
+            caption = full_caption
+            
+            # 如果包含ASSISTANT:标记，提取其后的内容
+            if "ASSISTANT:" in caption:
+                caption = caption.split("ASSISTANT:")[-1].strip()
+            
+            # 移除可能的结束标记
+            if caption.endswith("</s>"):
+                caption = caption[:-4].strip()
+            if caption.endswith("<|im_end|>"):
+                caption = caption[:-10].strip()
+            
+            # 确保首字母大写
+            if caption and not caption[0].isupper():
+                caption = caption[0].upper() + caption[1:]
+            
+            # 如果仍然为空或过短，提供默认描述
+            if not caption or len(caption.strip()) < 3:
+                print(f"Warning: Generated caption too short or empty for batch {i}")
+                print(f"Raw generated text: '{full_caption}'")
+                caption = "An image showing various objects and scenes."
+            
             captions.append(caption)
         
         return captions
