@@ -70,7 +70,7 @@ class VLMTrainer:
         self.gradient_accumulation_steps = config.get("gradient_accumulation_steps", 4)
         self.max_grad_norm = config.get("max_grad_norm", 1.0)
         self.save_steps = config.get("save_steps", 1000)
-        self.eval_steps = config.get("eval_steps", 500)
+        self.eval_steps = config.get("eval_steps", 5000)
         self.logging_steps = config.get("logging_steps", 100)
         self.output_dir = config.get("output_dir", "checkpoints")
         

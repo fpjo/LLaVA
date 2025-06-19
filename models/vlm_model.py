@@ -150,16 +150,12 @@ class VisionLanguageModel(nn.Module):
         ).to(device)
         input_ids = input_ids.expand(batch_size, -1)
         
-        # 创建注意力掩码
         attention_mask = torch.ones_like(input_ids)
         
-        # 准备输入嵌入
         inputs_embeds = self.language_model.language_model.get_input_embeddings()(input_ids)
         
-        # 确保数据类型一致
         language_features = language_features.to(inputs_embeds.dtype)
         
-        # 替换vision token
         vision_token_positions = (input_ids == self.vision_token_id)
         
         for i in range(batch_size):
@@ -185,9 +181,10 @@ class VisionLanguageModel(nn.Module):
         with torch.no_grad():
             from transformers import GenerationConfig
             gen_config = GenerationConfig(
-                max_new_tokens=max_length,
+                max_length=max_length,
                 num_beams=num_beams,
                 do_sample=do_sample,
+                temperature=temperature if do_sample else 1.0,
                 pad_token_id=self.language_model.tokenizer.pad_token_id,
                 eos_token_id=self.language_model.tokenizer.eos_token_id,
             )
@@ -216,7 +213,6 @@ class VisionLanguageModel(nn.Module):
         return captions
     
     def save_pretrained(self, save_directory: str):
-        """保存模型"""
         import os
         os.makedirs(save_directory, exist_ok=True)
         
@@ -233,7 +229,6 @@ class VisionLanguageModel(nn.Module):
     
     @classmethod
     def from_pretrained(cls, model_path: str):
-        """加载预训练模型"""
         import os
         import json
         
@@ -242,29 +237,27 @@ class VisionLanguageModel(nn.Module):
         with open(config_path, 'r') as f:
             config = json.load(f)
         
-        # 创建模型实例
+        # 创建模型实例（这将自动设置特殊token）
         model = cls(config)
         
         # 加载权重
         checkpoint_path = os.path.join(model_path, 'pytorch_model.bin')
         checkpoint = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
-        model.load_state_dict(checkpoint['model_state_dict'])
+        
+        # 如果是新版本的保存格式
+        if 'model_state_dict' in checkpoint:
+            model.load_state_dict(checkpoint['model_state_dict'])
+        else:
+            # 旧版本直接保存的state_dict
+            model.load_state_dict(checkpoint)
         
         return model
     
     def set_prompt_strategy(self, strategy: str = "training_style"):
         self.prompt_strategy = "training_style"
-        print(f"Prompt strategy set to: training_style (fixed for consistency)")
+        print(f"Prompt strategy set to: training_style")
 
 
 def create_vlm_model(config: Dict[str, Any]) -> VisionLanguageModel:
-    """
-    创建VLM模型
-    
-    Args:
-        config: 配置字典
-        
-    Returns:
-        VisionLanguageModel实例
-    """
+
     return VisionLanguageModel(config)

@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""
-推理脚本 - 使用训练好的模型对单张或多张图像生成描述
-"""
-
 import os
 import sys
 import argparse
@@ -12,7 +8,6 @@ from pathlib import Path
 from PIL import Image
 import glob
 
-# 设置transformers日志级别为error，抑制警告信息
 os.environ["TRANSFORMERS_VERBOSITY"] = "error"
 
 # 添加项目根目录到路径
@@ -24,15 +19,6 @@ from transformers import AutoImageProcessor, AutoTokenizer
 
 
 def load_model_and_processors(model_path):
-    """
-    加载模型和处理器
-    
-    Args:
-        model_path: 模型路径
-        
-    Returns:
-        model, image_processor, tokenizer, config
-    """
     print(f"Loading model from {model_path}")
     
     # 加载配置
@@ -43,49 +29,45 @@ def load_model_and_processors(model_path):
     else:
         raise FileNotFoundError(f"Config file not found at {config_path}")
     
-    # 加载模型
-    model = VisionLanguageModel.from_pretrained(model_path)
-    
-    # 加载处理器
+    # 首先设置处理器，与训练时保持一致
     vision_model_name = config["vision_model_name"]
     language_model_name = config["language_model_name"]
     
+    print(f"Loading image processor: {vision_model_name}")
     image_processor = AutoImageProcessor.from_pretrained(vision_model_name, use_fast=True)
     
+    print(f"Loading tokenizer: {language_model_name}")
     try:
         tokenizer = AutoTokenizer.from_pretrained(language_model_name)
     except:
         tokenizer = AutoTokenizer.from_pretrained(language_model_name, trust_remote_code=True)
     
-    # 设置pad_token
+    # 设置pad_token（与训练时保持一致）
     if tokenizer.pad_token is None:
         if tokenizer.eos_token is not None:
             tokenizer.pad_token = tokenizer.eos_token
         else:
             tokenizer.add_special_tokens({'pad_token': '[PAD]'})
     
-    # 添加特殊token
+    # 添加特殊token（与训练时保持一致）
     special_tokens = [config["vision_token"]]
     tokenizer.add_special_tokens({'additional_special_tokens': special_tokens})
+    
+    # 加载模型（使用from_pretrained方法）
+    print("Loading VLM model...")
+    model = VisionLanguageModel.from_pretrained(model_path)
+    
+    # 确保模型的分词器与我们设置的一致
+    # 重新设置vision_token_id（因为模型可能没有正确保存这个）
+    model.vision_token_id = tokenizer.convert_tokens_to_ids(config["vision_token"])
+    
+    print(f"Vision token: {config['vision_token']}")
+    print(f"Vision token ID: {model.vision_token_id}")
     
     return model, image_processor, tokenizer, config
 
 
 def process_single_image(image_path, model, image_processor, tokenizer, config, device):
-    """
-    处理单张图像
-    
-    Args:
-        image_path: 图像路径
-        model: VLM模型
-        image_processor: 图像处理器
-        tokenizer: 分词器
-        config: 配置
-        device: 设备
-        
-    Returns:
-        generated_caption: 生成的描述
-    """
     try:
         print(f"    Loading image...")
         # 加载和预处理图像
@@ -101,7 +83,7 @@ def process_single_image(image_path, model, image_processor, tokenizer, config, 
             try:
                 generated_captions = model.generate_caption(
                     pixel_values=pixel_values,
-                    max_length=config.get("max_generation_length", 50),
+                    max_length=config.get("max_generation_length", 128),
                     num_beams=config.get("num_beams", 4),
                     do_sample=config.get("do_sample", False),
                     temperature=config.get("temperature", 1.0)
@@ -134,7 +116,7 @@ def main():
     parser.add_argument("--image_pattern", type=str, default="*.jpg", help="图像文件模式")
     
     # 生成参数
-    parser.add_argument("--max_length", type=int, default=50, help="最大生成长度")
+    parser.add_argument("--max_length", type=int, help="最大生成长度")
     parser.add_argument("--num_beams", type=int, default=4, help="beam search数量")
     parser.add_argument("--do_sample", action="store_true", help="使用采样生成")
     parser.add_argument("--temperature", type=float, default=1.0, help="采样温度")
@@ -169,15 +151,17 @@ def main():
     if hasattr(model, 'set_prompt_strategy'):
         model.set_prompt_strategy("training_style")
     
-    config.update({
-        "max_generation_length": args.max_length,
-        "num_beams": args.num_beams,
-        "do_sample": args.do_sample,
-        "temperature": args.temperature
-    })
+    if args.max_length:
+        config["max_generation_length"] = args.max_length
+    if args.num_beams:
+        config["num_beams"] = args.num_beams
+    if args.do_sample:
+        config["do_sample"] = args.do_sample
+    if args.temperature:
+        config["temperature"] = args.temperature
     
     print(f"Using device: {device}")
-    print(f"Generation config: max_length={args.max_length}, num_beams={args.num_beams}, do_sample={args.do_sample}")
+    print(f"Generation config: max_length={config.get('max_generation_length', 50)}, num_beams={config.get('num_beams', 4)}, do_sample={config.get('do_sample', False)}, temperature={config.get('temperature', 1.0)}")
     
     # 收集图像路径
     image_paths = []
