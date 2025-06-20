@@ -127,7 +127,7 @@ class VisionLanguageModel(nn.Module):
                 raise ValueError(f"Unexpected language_features shape: {language_features.shape}")
                     
        
-        prompt = f"USER: {self.vision_token}\nDescribe the image in detail.\nASSISTANT:"
+        prompt = f"USER: {self.vision_token}\nDescribe the image in detail.\nASSISTANT::"
         input_ids = self.language_model.tokenizer.encode(
             prompt, return_tensors="pt", add_special_tokens=False
         ).to(device)
@@ -175,9 +175,9 @@ class VisionLanguageModel(nn.Module):
                 do_sample=do_sample,
                 # temperature=temperature if do_sample else None,
                 temperature=0.3,
-                top_p=0.9,
-                repetition_penalty=1.3, 
-                no_repeat_ngram_size=2,  
+                length_penalty=0.5,
+                top_p=0.5,
+                no_repeat_ngram_size=3,  
                 pad_token_id=self.language_model.tokenizer.pad_token_id,
                 eos_token_id=self.language_model.tokenizer.eos_token_id,
             )
@@ -194,8 +194,10 @@ class VisionLanguageModel(nn.Module):
             ).strip()
             
             caption = full_caption
+            if 'Describe the image in detail' in caption:
+                caption = caption.split('Describe the image in detail')[0].strip()
             if "ASSISTANT:" in caption:
-                caption = caption.split("ASSISTANT:")[-1].strip()
+                caption = caption.split("ASSISTANT:")[0].strip()
             
             if caption.endswith("</s>"):
                 caption = caption[:-4].strip()
@@ -204,11 +206,6 @@ class VisionLanguageModel(nn.Module):
             
             if caption and not caption[0].isupper():
                 caption = caption[0].upper() + caption[1:]
-            
-            if not caption or len(caption.strip()) < 3:
-                print(f"Warning: Generated caption too short or empty for batch {i}")
-                print(f"Raw generated text: '{full_caption}'")
-                caption = "An image showing various objects and scenes."
             
             captions.append(caption)
         

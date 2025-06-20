@@ -14,7 +14,7 @@ MODEL_CONFIG = {
     "lora_rank": 8,
     
     # 连接器
-    "connector_type": "mlp",  # 或 "attention"
+    "connector_type": "attention",  # 或 "attention"
     "connector_hidden_size": 512,
     "connector_num_layers": 2,
     "connector_dropout": 0.1,

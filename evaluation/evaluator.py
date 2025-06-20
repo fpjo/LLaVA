@@ -55,7 +55,6 @@ class VLMEvaluator:
         Returns:
             评估结果字典
         """
-        print("Starting evaluation...")
         print(f"Device: {self.device}")
         print(f"Test samples: {len(self.test_loader.dataset)}")
         

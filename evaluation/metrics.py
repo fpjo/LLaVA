@@ -88,59 +88,8 @@ def compute_cider_score(predictions: List[str],
         return 0.0
 
 
-
-
-def compute_spice_score(predictions: List[str], 
-                       references: List[List[str]]) -> float:
-    """
-    计算SPICE分数
-    
-    Args:
-        predictions: 预测文本列表
-        references: 参考文本列表
-        
-    Returns:
-        SPICE分数
-    """
-    try:
-        from pycocoevalcap.spice.spice import Spice
-        
-        # 准备数据格式
-        gts = {}
-        res = {}
-        
-        for i, (pred, refs) in enumerate(zip(predictions, references)):
-            res[i] = [pred]
-            gts[i] = refs
-        
-        # 计算SPICE分数
-        spice = Spice()
-        try:
-            score, _ = spice.compute_score(gts, res)
-            return score
-        except (ValueError, Exception) as e:
-            print(f"Warning: SPICE computation failed: {e}")
-            print("Skipping SPICE score calculation")
-            return 0.0
-        
-        return score
-    except ImportError:
-        print("Warning: pycocoevalcap not installed, SPICE score not available")
-        return 0.0
-
-
 def compute_all_metrics(predictions: List[str], 
                        references: List[List[str]]) -> Dict[str, float]:
-    """
-    计算所有评估指标
-    
-    Args:
-        predictions: 预测文本列表
-        references: 参考文本列表
-        
-    Returns:
-        所有评估指标的字典
-    """
     print("Computing BLEU scores...")
     bleu_scores = compute_bleu_scores(predictions, references)
     
@@ -148,7 +97,6 @@ def compute_all_metrics(predictions: List[str],
     cider_score = compute_cider_score(predictions, references)
     
     
-    # 合并所有指标
     all_metrics = {
         **bleu_scores,
         "CIDEr": cider_score,
@@ -158,15 +106,7 @@ def compute_all_metrics(predictions: List[str],
 
 
 def compute_diversity_metrics(predictions: List[str]) -> Dict[str, float]:
-    """
-    计算生成文本的多样性指标
-    
-    Args:
-        predictions: 预测文本列表
-        
-    Returns:
-        多样性指标字典
-    """
+
     # 计算不同n-gram的数量
     def get_ngrams(text: str, n: int) -> set:
         tokens = text.lower().split()
@@ -235,12 +175,7 @@ def save_evaluation_results(results: Dict[str, Any],
 
 
 def print_metrics(metrics: Dict[str, float]):
-    """
-    打印格式化的评估指标
-    
-    Args:
-        metrics: 评估指标字典
-    """
+
     print("\n" + "="*50)
     print("EVALUATION RESULTS")
     print("="*50)
