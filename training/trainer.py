@@ -282,13 +282,24 @@ class VLMTrainer:
             "best_val_loss": self.best_val_loss,
             "optimizer_state_dict": self.optimizer.state_dict(),
             "scheduler_state_dict": self.scheduler.state_dict(),
-            "config": self.config
+            "config": self.config  # 保存完整配置，包括training_stage
         }
         
         if self.use_amp:
             training_state["scaler_state_dict"] = self.scaler.state_dict()
         
         torch.save(training_state, os.path.join(save_path, "training_state.bin"))
+        
+        # 额外保存训练阶段信息到一个单独的文件，方便查看
+        stage_info = {
+            "training_stage": self.config.get("training_stage", "connector"),
+            "epoch": self.current_epoch,
+            "global_step": self.global_step,
+            "best_val_loss": self.best_val_loss
+        }
+        
+        with open(os.path.join(save_path, "training_info.json"), "w") as f:
+            json.dump(stage_info, f, indent=2)
     
     def load_checkpoint(self, checkpoint_path: str):
         """加载检查点"""
@@ -297,6 +308,22 @@ class VLMTrainer:
         # 加载模型
         self.model = self.model.from_pretrained(checkpoint_path)
         self.model.to(self.device)
+        
+        # 重新设置训练阶段（这很重要！）
+        if hasattr(self, 'config') and 'training_stage' in self.config:
+            # 导入setup_training_stage函数
+            import sys
+            from pathlib import Path
+            project_root = Path(__file__).parent.parent
+            sys.path.insert(0, str(project_root))
+            
+            try:
+                from scripts.train import setup_training_stage
+                setup_training_stage(self.model, self.config)
+                print(f"Re-applied training stage: {self.config['training_stage']}")
+            except ImportError as e:
+                print(f"Warning: Could not import setup_training_stage: {e}")
+                print("You may need to manually set the training stage after loading")
         
         # 加载训练状态
         state_path = os.path.join(checkpoint_path, "training_state.bin")
@@ -321,15 +348,52 @@ class VLMTrainer:
             
             print(f"Resuming from epoch {self.current_epoch}, step {self.global_step}")
             
-            # 加载优化器状态
-            if "optimizer_state_dict" in state:
-                self.optimizer.load_state_dict(state["optimizer_state_dict"])
-                print("✓ Optimizer state loaded")
-            
-            # 加载调度器状态
-            if "scheduler_state_dict" in state:
-                self.scheduler.load_state_dict(state["scheduler_state_dict"])
-                print("✓ Scheduler state loaded")
+            # 重新创建优化器和调度器，因为可训练参数可能已经改变
+            trainable_params = [p for p in self.model.parameters() if p.requires_grad]
+            if trainable_params:
+                self.optimizer = torch.optim.AdamW(
+                    trainable_params,
+                    lr=self.config.get("learning_rate", 2e-5),
+                    weight_decay=self.config.get("weight_decay", 0.01)
+                )
+                
+                # 重新创建学习率调度器
+                num_training_steps = len(self.train_loader) * self.config.get("num_epochs", 10)
+                warmup_steps = self.config.get("warmup_steps", 1000)
+                
+                from transformers import get_linear_schedule_with_warmup
+                self.scheduler = get_linear_schedule_with_warmup(
+                    self.optimizer,
+                    num_warmup_steps=warmup_steps,
+                    num_training_steps=num_training_steps
+                )
+                
+                print("✓ Recreated optimizer and scheduler for current training stage")
+                
+                # 如果是继续训练同一阶段，尝试加载优化器状态
+                current_stage = self.config.get("training_stage", "connector")
+                saved_stage = state.get("config", {}).get("training_stage", "connector")
+                
+                if current_stage == saved_stage:
+                    # 同一训练阶段，尝试加载优化器状态
+                    if "optimizer_state_dict" in state:
+                        try:
+                            self.optimizer.load_state_dict(state["optimizer_state_dict"])
+                            print("✓ Optimizer state loaded (same training stage)")
+                        except Exception as e:
+                            print(f"Warning: Could not load optimizer state: {e}")
+                    
+                    # 加载调度器状态
+                    if "scheduler_state_dict" in state:
+                        try:
+                            self.scheduler.load_state_dict(state["scheduler_state_dict"])
+                            print("✓ Scheduler state loaded (same training stage)")
+                        except Exception as e:
+                            print(f"Warning: Could not load scheduler state: {e}")
+                else:
+                    print(f"Training stage changed from '{saved_stage}' to '{current_stage}', using fresh optimizer/scheduler")
+            else:
+                print("Warning: No trainable parameters found!")
             
             # 处理scaler状态
             if self.use_amp:
@@ -342,3 +406,11 @@ class VLMTrainer:
         else:
             print(f"Warning: No training state file found at {state_path}")
             print("Starting from scratch...")
+            
+        # 打印当前可训练参数统计
+        total_params = sum(p.numel() for p in self.model.parameters())
+        trainable_params = sum(p.numel() for p in self.model.parameters() if p.requires_grad)
+        print(f"After loading checkpoint:")
+        print(f"  Total parameters: {total_params:,}")
+        print(f"  Trainable parameters: {trainable_params:,}")
+        print(f"  Trainable ratio: {trainable_params/total_params:.2%}")

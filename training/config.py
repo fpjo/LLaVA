@@ -49,6 +49,7 @@ TRAINING_CONFIG = {
     "output_dir": "checkpoints",
     "run_name": "vlm_coco_caption",
     "seed": 42,
+    "training_stage": "connector",  # 添加训练阶段配置
 }
 
 # 评估配置

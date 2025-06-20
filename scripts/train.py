@@ -76,6 +76,9 @@ def setup_model_and_data(config):
     print("Creating VLM model...")
     model = create_vlm_model(config)
     
+    # 根据训练阶段设置参数可训练状态
+    setup_training_stage(model, config)
+    
     # 打印模型信息
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -87,6 +90,69 @@ def setup_model_and_data(config):
     return model, train_loader, val_loader, test_loader
 
 
+def setup_training_stage(model, config):
+    """
+    根据训练阶段设置模型参数的可训练状态
+    
+    Args:
+        model: VLM模型
+        config: 配置字典
+    """
+    training_stage = config.get("training_stage", "connector")
+    
+    print(f"Setting up training stage: {training_stage}")
+    
+    if training_stage == "connector":
+        # 第一阶段：只训练connector
+        print("Stage 1: Training connector only")
+        
+        # 冻结视觉编码器
+        for param in model.vision_encoder.parameters():
+            param.requires_grad = False
+        
+        # 冻结语言模型
+        for param in model.language_model.parameters():
+            param.requires_grad = False
+        
+        # 解冻connector
+        for param in model.connector.parameters():
+            param.requires_grad = True
+            
+    elif training_stage == "language_model":
+        # 第二阶段：训练语言模型（保持connector可训练）
+        print("Stage 2: Training language model + connector")
+        
+        # 冻结视觉编码器
+        for param in model.vision_encoder.parameters():
+            param.requires_grad = False
+        
+        # 解冻语言模型（如果使用LoRA，只有LoRA参数会被解冻）
+        for param in model.language_model.parameters():
+            param.requires_grad = True
+        
+        # 保持connector可训练
+        for param in model.connector.parameters():
+            param.requires_grad = True
+            
+    elif training_stage == "full":
+        # 第三阶段：全部训练
+        print("Stage 3: Training all parameters")
+        
+        # 解冻所有参数
+        for param in model.parameters():
+            param.requires_grad = True
+    
+    # 打印各组件的参数状态
+    vision_trainable = sum(p.numel() for p in model.vision_encoder.parameters() if p.requires_grad)
+    language_trainable = sum(p.numel() for p in model.language_model.parameters() if p.requires_grad)
+    connector_trainable = sum(p.numel() for p in model.connector.parameters() if p.requires_grad)
+    
+    print(f"Trainable parameters:")
+    print(f"  Vision encoder: {vision_trainable:,}")
+    print(f"  Language model: {language_trainable:,}")
+    print(f"  Connector: {connector_trainable:,}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Train Vision-Language Model")
     
@@ -94,6 +160,12 @@ def main():
     parser.add_argument("--config_file", type=str, help="配置文件路径")
     parser.add_argument("--output_dir", type=str, default="checkpoints", help="输出目录")
     parser.add_argument("--resume_from", type=str, help="从检查点恢复训练")
+    
+    # 训练阶段参数
+    parser.add_argument("--training_stage", type=str, 
+                       choices=["connector", "language_model", "full"],
+                       default="connector",
+                       help="训练阶段: connector(只训练连接器), language_model(训练语言模型+连接器), full(训练全部)")
     
     # 训练参数
     parser.add_argument("--num_epochs", type=int, help="训练轮数")
@@ -127,6 +199,8 @@ def main():
     config = get_config_from_args(args)
     
     # 从命令行参数更新配置
+    if args.training_stage:
+        config["training_stage"] = args.training_stage
     if args.vision_model:
         config["vision_model_name"] = args.vision_model
     if args.language_model:
@@ -143,6 +217,13 @@ def main():
         config["wandb_project"] = args.wandb_project
     if args.run_name:
         config["run_name"] = args.run_name
+    
+    # 根据训练阶段调整配置
+    if config["training_stage"] == "language_model":
+        # 第二阶段：降低学习率，更适合微调
+        if not args.learning_rate:  # 如果用户没有指定学习率
+            config["learning_rate"] = 1e-5  # 比connector阶段更小的学习率
+        print(f"Language model training stage - using learning rate: {config['learning_rate']}")
     
     # 验证配置
     config = validate_config(config)

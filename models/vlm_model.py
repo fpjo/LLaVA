@@ -175,6 +175,7 @@ class VisionLanguageModel(nn.Module):
                 do_sample=do_sample,
                 # temperature=temperature if do_sample else None,
                 temperature=0.3,
+                length_penalty=0.5,
                 top_p=0.9,
                 repetition_penalty=1.3, 
                 no_repeat_ngram_size=2,  
