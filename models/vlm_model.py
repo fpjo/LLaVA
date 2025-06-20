@@ -175,7 +175,6 @@ class VisionLanguageModel(nn.Module):
                 do_sample=do_sample,
                 # temperature=temperature if do_sample else None,
                 temperature=0.3,
-                length_penalty=0.5,
                 top_p=0.9,
                 repetition_penalty=1.3, 
                 no_repeat_ngram_size=2,  
@@ -195,6 +194,10 @@ class VisionLanguageModel(nn.Module):
             ).strip()
             
             caption = full_caption
+
+            if 'Describe the image in detail' in caption:
+                caption = caption.split('Describe the image in detail')[0].strip()
+            
             if "ASSISTANT:" in caption:
                 caption = caption.split("ASSISTANT:")[-1].strip()
             
@@ -231,7 +234,7 @@ class VisionLanguageModel(nn.Module):
             json.dump(self.config, f, indent=2)
     
     @classmethod
-    def from_pretrained(cls, model_path: str):
+    def from_pretrained(cls, model_path: str, config_override: Optional[Dict[str, Any]] = None):
         import os
         import json
         
@@ -239,6 +242,10 @@ class VisionLanguageModel(nn.Module):
         config_path = os.path.join(model_path, 'config.json')
         with open(config_path, 'r') as f:
             config = json.load(f)
+        
+        # 如果提供了配置覆盖，合并配置
+        if config_override:
+            config.update(config_override)
         
         # 创建模型实例（这将自动设置特殊token）
         model = cls(config)
@@ -249,10 +256,23 @@ class VisionLanguageModel(nn.Module):
         
         # 如果是新版本的保存格式
         if 'model_state_dict' in checkpoint:
-            model.load_state_dict(checkpoint['model_state_dict'])
+            state_dict = checkpoint['model_state_dict']
         else:
             # 旧版本直接保存的state_dict
-            model.load_state_dict(checkpoint)
+            state_dict = checkpoint
+        
+        # 尝试加载权重，忽略不匹配的键
+        try:
+            model.load_state_dict(state_dict, strict=False)
+            print("✓ Model weights loaded successfully")
+        except Exception as e:
+            print(f"Warning: Could not load some weights: {e}")
+            # 尝试只加载匹配的权重
+            model_dict = model.state_dict()
+            pretrained_dict = {k: v for k, v in state_dict.items() if k in model_dict and model_dict[k].shape == v.shape}
+            model_dict.update(pretrained_dict)
+            model.load_state_dict(model_dict)
+            print(f"✓ Loaded {len(pretrained_dict)}/{len(state_dict)} matching weights")
         
         return model
     

@@ -4,17 +4,16 @@ MODEL_CONFIG = {
     "vision_model_name": "google/vit-base-patch16-224",  
     # "vision_model_name": "microsoft/resnet-50",
     "freeze_vision_backbone": True,
-    "use_fast_image_processor": True,  # 使用快速图像处理器
+    "use_fast_image_processor": True, 
     
     # 语言模型
-    "language_model_name": "Qwen/Qwen3-0.6B-Base", 
-    # "language_model_name": "microsoft/DialoGPT-small",
-    "freeze_llm": True,
+    # "language_model_name": "Qwen/Qwen3-0.6B-Base", 
+    "language_model_name": "microsoft/DialoGPT-small",
+    "freeze_llm": False,
     "use_lora": True,
     "lora_rank": 8,
     
-    # 连接器
-    "connector_type": "mlp",  # 或 "attention"
+    "connector_type": "attention", 
     "connector_hidden_size": 512,
     "connector_num_layers": 2,
     "connector_dropout": 0.1,
@@ -65,7 +64,7 @@ EVAL_CONFIG = {
 # 硬件配置
 HARDWARE_CONFIG = {
     "use_cuda": True,
-    "mixed_precision": False,  # 禁用混合精度训练以避免scaler问题
+    "mixed_precision": False,  
     "dataloader_pin_memory": True,
     "compile_model": False,  # PyTorch 2.0 compile
 }

@@ -160,6 +160,9 @@ def main():
     parser.add_argument("--config_file", type=str, help="配置文件路径")
     parser.add_argument("--output_dir", type=str, default="checkpoints", help="输出目录")
     parser.add_argument("--resume_from", type=str, help="从检查点恢复训练")
+    parser.add_argument("--sft_mode", action="store_true", help="启用SFT训练模式")
+    parser.add_argument("--freeze_language_model", action="store_true", help="冻结语言模型大部分参数")
+    parser.add_argument("--trainable_language_layers", type=int, default=2, help="语言模型可训练层数")
     
     # 训练阶段参数
     parser.add_argument("--training_stage", type=str, 
@@ -217,6 +220,12 @@ def main():
         config["wandb_project"] = args.wandb_project
     if args.run_name:
         config["run_name"] = args.run_name
+    if args.sft_mode:
+        config["sft_mode"] = True
+    if args.freeze_language_model:
+        config["freeze_language_model"] = True
+    if args.trainable_language_layers:
+        config["trainable_language_layers"] = args.trainable_language_layers
     
     # 根据训练阶段调整配置
     if config["training_stage"] == "language_model":

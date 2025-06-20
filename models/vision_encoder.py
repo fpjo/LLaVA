@@ -43,25 +43,14 @@ class VisionEncoder(nn.Module):
                 param.requires_grad = False
     
     def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
-        """
-        前向传播
-        
-        Args:
-            pixel_values: 图像像素值 [batch_size, channels, height, width]
-            
-        Returns:
-            vision_features: 视觉特征 [batch_size, hidden_size]
-        """
+
         outputs = self.vision_model(pixel_values=pixel_values)
         
         if "resnet" in self.model_name.lower():
-            # ResNet返回pooler_output，形状为[B, C, H, W]，需要展平
             vision_features = outputs.pooler_output
             if vision_features.dim() == 4:
-                # 将[B, C, H, W]展平为[B, C*H*W]，但通常H=W=1，所以是[B, C]
                 vision_features = vision_features.view(vision_features.size(0), -1)
         else:
-            # ViT返回pooler_output，通常已经是[B, hidden_size]
             vision_features = outputs.pooler_output
             if vision_features.dim() > 2:
                 vision_features = vision_features.view(vision_features.size(0), -1)
@@ -69,20 +58,11 @@ class VisionEncoder(nn.Module):
         return vision_features
     
     def get_hidden_size(self) -> int:
-        """返回特征维度"""
         return self.hidden_size
 
 
 def get_vision_encoder(config: Dict[str, Any]) -> VisionEncoder:
-    """
-    根据配置创建视觉编码器
-    
-    Args:
-        config: 配置字典
-        
-    Returns:
-        VisionEncoder实例
-    """
+
     return VisionEncoder(
         model_name=config.get("vision_model_name", "microsoft/resnet-50"),
         freeze_backbone=config.get("freeze_vision_backbone", True),

@@ -40,10 +40,15 @@ class VLMTrainer:
         self.device = torch.device("cuda" if config.get("use_cuda", True) and torch.cuda.is_available() else "cpu")
         self.model.to(self.device)
         
+        # 设置SFT训练参数
+        self._setup_sft_training()
+        
         # 优化器
         if optimizer is None:
+            # 根据训练阶段选择可训练参数
+            trainable_params = list(self.model.parameters()) if not config.get("sft_mode", False) else self._get_sft_trainable_params()
             self.optimizer = torch.optim.AdamW(
-                model.parameters(),
+                trainable_params,
                 lr=config.get("learning_rate", 2e-5),
                 weight_decay=config.get("weight_decay", 0.01)
             )
@@ -406,11 +411,86 @@ class VLMTrainer:
         else:
             print(f"Warning: No training state file found at {state_path}")
             print("Starting from scratch...")
+    
+    def _setup_sft_training(self):
+        """设置SFT训练参数"""
+        if self.config.get("sft_mode", False):
+            print("Setting up SFT training mode...")
+            # 冻结vision encoder
+            for param in self.model.vision_encoder.parameters():
+                param.requires_grad = False
+            print("✓ Vision encoder frozen")
             
-        # 打印当前可训练参数统计
+            # 检查是否要冻结语言模型的部分参数
+            freeze_language_model = self.config.get("freeze_language_model", False)
+            if freeze_language_model:
+                # 冻结语言模型的大部分参数，只训练最后几层
+                trainable_layers = self.config.get("trainable_language_layers", 2)
+                total_layers = len(self.model.language_model.language_model.model.layers)
+                
+                for i, layer in enumerate(self.model.language_model.language_model.model.layers):
+                    if i < total_layers - trainable_layers:
+                        for param in layer.parameters():
+                            param.requires_grad = False
+                
+                # 冻结embedding层
+                for param in self.model.language_model.language_model.model.embed_tokens.parameters():
+                    param.requires_grad = False
+                    
+                print(f"✓ Language model frozen except last {trainable_layers} layers")
+            
+            # 确保connector可训练
+            for param in self.model.connector.parameters():
+                param.requires_grad = True
+            print("✓ Connector set to trainable")
+            
+            # 打印可训练参数统计
+            self._print_trainable_params()
+    
+    def _get_sft_trainable_params(self):
+        """获取SFT模式下的可训练参数"""
+        trainable_params = []
+        
+        # 添加connector参数
+        trainable_params.extend(self.model.connector.parameters())
+        
+        # 根据配置添加语言模型参数
+        if not self.config.get("freeze_language_model", False):
+            trainable_params.extend(self.model.language_model.parameters())
+        else:
+            # 只添加最后几层的参数
+            trainable_layers = self.config.get("trainable_language_layers", 2)
+            total_layers = len(self.model.language_model.language_model.model.layers)
+            
+            for i, layer in enumerate(self.model.language_model.language_model.model.layers):
+                if i >= total_layers - trainable_layers:
+                    trainable_params.extend(layer.parameters())
+            
+            # 添加输出层参数
+            if hasattr(self.model.language_model.language_model, 'lm_head'):
+                trainable_params.extend(self.model.language_model.language_model.lm_head.parameters())
+        
+        return [p for p in trainable_params if p.requires_grad]
+    
+    def _print_trainable_params(self):
+        """打印可训练参数统计"""
         total_params = sum(p.numel() for p in self.model.parameters())
         trainable_params = sum(p.numel() for p in self.model.parameters() if p.requires_grad)
-        print(f"After loading checkpoint:")
-        print(f"  Total parameters: {total_params:,}")
-        print(f"  Trainable parameters: {trainable_params:,}")
-        print(f"  Trainable ratio: {trainable_params/total_params:.2%}")
+        
+        print(f"Total parameters: {total_params:,}")
+        print(f"Trainable parameters: {trainable_params:,}")
+        print(f"Trainable ratio: {trainable_params/total_params:.2%}")
+        
+        # 详细统计各组件的参数
+        vision_params = sum(p.numel() for p in self.model.vision_encoder.parameters())
+        vision_trainable = sum(p.numel() for p in self.model.vision_encoder.parameters() if p.requires_grad)
+        
+        connector_params = sum(p.numel() for p in self.model.connector.parameters())
+        connector_trainable = sum(p.numel() for p in self.model.connector.parameters() if p.requires_grad)
+        
+        language_params = sum(p.numel() for p in self.model.language_model.parameters())
+        language_trainable = sum(p.numel() for p in self.model.language_model.parameters() if p.requires_grad)
+        
+        print(f"Vision Encoder: {vision_trainable:,}/{vision_params:,} trainable")
+        print(f"Connector: {connector_trainable:,}/{connector_params:,} trainable")
+        print(f"Language Model: {language_trainable:,}/{language_params:,} trainable")

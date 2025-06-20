@@ -83,7 +83,6 @@ class LanguageModel(nn.Module):
             self.language_model.generation_config.top_p = 1.0
     
     def _get_lora_target_modules(self):
-        """获取LoRA目标模块"""
         if "llama" in self.model_name.lower():
             return ["q_proj", "v_proj", "k_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
         elif "qwen" in self.model_name.lower():
