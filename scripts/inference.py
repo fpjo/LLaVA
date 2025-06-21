@@ -4,13 +4,15 @@ import sys
 import argparse
 import torch
 import json
+import time
+import numpy as np
+import matplotlib.pyplot as plt
 from pathlib import Path
 from PIL import Image
 import glob
 
 os.environ["TRANSFORMERS_VERBOSITY"] = "error"
 
-# 添加项目根目录到路径
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
@@ -21,7 +23,6 @@ from transformers import AutoImageProcessor, AutoTokenizer
 def load_model_and_processors(model_path):
     print(f"Loading model from {model_path}")
     
-    # 加载配置
     config_path = os.path.join(model_path, "config.json")
     if os.path.exists(config_path):
         with open(config_path, 'r') as f:
@@ -29,7 +30,6 @@ def load_model_and_processors(model_path):
     else:
         raise FileNotFoundError(f"Config file not found at {config_path}")
     
-    # 首先设置处理器，与训练时保持一致
     vision_model_name = config["vision_model_name"]
     language_model_name = config["language_model_name"]
     
@@ -42,23 +42,18 @@ def load_model_and_processors(model_path):
     except:
         tokenizer = AutoTokenizer.from_pretrained(language_model_name, trust_remote_code=True)
     
-    # 设置pad_token（与训练时保持一致）
     if tokenizer.pad_token is None:
         if tokenizer.eos_token is not None:
             tokenizer.pad_token = tokenizer.eos_token
         else:
             tokenizer.add_special_tokens({'pad_token': '[PAD]'})
     
-    # 添加特殊token（与训练时保持一致）
     special_tokens = [config["vision_token"]]
     tokenizer.add_special_tokens({'additional_special_tokens': special_tokens})
     
-    # 加载模型（使用from_pretrained方法）
     print("Loading VLM model...")
     model = VisionLanguageModel.from_pretrained(model_path)
     
-    # 确保模型的分词器与我们设置的一致
-    # 重新设置vision_token_id（因为模型可能没有正确保存这个）
     model.vision_token_id = tokenizer.convert_tokens_to_ids(config["vision_token"])
     
     print(f"Vision token: {config['vision_token']}")
@@ -67,20 +62,21 @@ def load_model_and_processors(model_path):
     return model, image_processor, tokenizer, config
 
 
-def process_single_image(image_path, model, image_processor, tokenizer, config, device):
+def process_single_image(image_path, model, image_processor, tokenizer, config, device, measure_time=False):
     try:
         print(f"    Loading image...")
-        # 加载和预处理图像
         image = Image.open(image_path).convert('RGB')
         print(f"    Image size: {image.size}")
         
         pixel_values = image_processor(image, return_tensors="pt")['pixel_values'].to(device)
         print(f"    Pixel values shape: {pixel_values.shape}")
         
-        # 生成描述
         print(f"    Generating caption...")
         with torch.no_grad():
             try:
+                if measure_time:
+                    start_time = time.time()
+                
                 generated_captions = model.generate_caption(
                     pixel_values=pixel_values,
                     max_length=config.get("max_generation_length", 50),
@@ -88,12 +84,22 @@ def process_single_image(image_path, model, image_processor, tokenizer, config, 
                     do_sample=config.get("do_sample", False),
                     temperature=config.get("temperature", 1.0)
                 )
+                
+                if measure_time:
+                    end_time = time.time()
+                    inference_time = end_time - start_time
+                    sequence_length = config.get("max_generation_length", 50)
+                    caption = generated_captions[0] if generated_captions else None
+                    return caption, inference_time, sequence_length
+                
                 return generated_captions[0] if generated_captions else None
             except Exception as gen_error:
                 print(f"Generation error: {gen_error}")
                 print(f"Error type: {type(gen_error).__name__}")
                 import traceback
                 traceback.print_exc()
+                if measure_time:
+                    return None, 0, 0
                 return None
         
     except Exception as e:
@@ -101,7 +107,52 @@ def process_single_image(image_path, model, image_processor, tokenizer, config, 
         print(f"    Error type: {type(e).__name__}")
         import traceback
         traceback.print_exc()
+        if measure_time:
+            return None, 0, 0
         return None
+
+
+def create_timing_plot(timing_data, output_dir):
+    """生成推理时间与序列长度关系的图表"""
+    if not timing_data:
+        print("No timing data available for plotting")
+        return
+    
+    # 确保输出目录存在
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # 提取数据
+    sequence_lengths = [data['sequence_length'] for data in timing_data]
+    inference_times = [data['inference_time'] for data in timing_data]
+    
+    # 创建图表
+    plt.figure(figsize=(10, 6))
+    plt.scatter(sequence_lengths, inference_times, alpha=0.6)
+    plt.xlabel('Input Sequence Length')
+    plt.ylabel('Inference Time (seconds)')
+    plt.title('Inference Time vs Input Sequence Length')
+    plt.grid(True, alpha=0.3)
+    
+    if len(sequence_lengths) > 1:
+        z = np.polyfit(sequence_lengths, inference_times, 1)
+        p = np.poly1d(z)
+        plt.plot(sequence_lengths, p(sequence_lengths), "r--", alpha=0.8, label='Trend line')
+        plt.legend()
+    
+    plot_path = os.path.join(output_dir, 'inference_timing_plot.png')
+    plt.savefig(plot_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    print(f"Timing plot saved to: {plot_path}")
+    
+    avg_time = np.mean(inference_times)
+    min_time = np.min(inference_times)
+    max_time = np.max(inference_times)
+    
+    print(f"\nTiming Statistics:")
+    print(f"  Average inference time: {avg_time:.4f} seconds")
+    print(f"  Min inference time: {min_time:.4f} seconds")
+    print(f"  Max inference time: {max_time:.4f} seconds")
 
 
 def main():
@@ -125,9 +176,13 @@ def main():
     parser.add_argument("--output_file", type=str, help="输出文件路径")
     parser.add_argument("--save_format", type=str, choices=["txt", "json"], default="txt", help="输出格式")
     
+    # 时间分析参数
+    parser.add_argument("--timing_analysis", action="store_true", help="启用推理时间分析和绘图")
+    parser.add_argument("--sequence_lengths", type=int, nargs="+", default=[10, 20, 30, 40, 50], 
+                       help="要测试的序列长度列表（当启用timing_analysis时）")
+    
     args = parser.parse_args()
     
-    # 检查输入参数
     if not args.image_path and not args.image_dir:
         print("Error: Must specify either --image_path or --image_dir")
         sys.exit(1)
@@ -136,7 +191,6 @@ def main():
         print(f"Error: Model path {args.model_path} does not exist")
         sys.exit(1)
     
-    # 加载模型
     try:
         model, image_processor, tokenizer, config = load_model_and_processors(args.model_path)
     except Exception as e:
@@ -186,6 +240,44 @@ def main():
     print(f"Found {len(image_paths)} images to process")
     
     results = []
+    timing_data = []
+    
+    # 时间分析模式
+    if args.timing_analysis:
+        print("\nRunning timing analysis...")
+        # 使用第一张图片进行不同序列长度的测试
+        if image_paths:
+            test_image = image_paths[0]
+            print(f"Using test image: {os.path.basename(test_image)}")
+            
+            for seq_len in args.sequence_lengths:
+                print(f"Testing sequence length: {seq_len}")
+                # 临时修改配置
+                original_max_length = config.get("max_generation_length", 50)
+                config["max_generation_length"] = seq_len
+                
+                result = process_single_image(test_image, model, image_processor, tokenizer, config, device, measure_time=True)
+                
+                if result and len(result) == 3:
+                    caption, inference_time, sequence_length = result
+                    if caption:
+                        timing_data.append({
+                            "sequence_length": sequence_length,
+                            "inference_time": inference_time,
+                            "caption": caption
+                        })
+                        print(f"  Sequence length {seq_len}: {inference_time:.4f}s")
+                
+                # 恢复原始配置
+                config["max_generation_length"] = original_max_length
+            
+            # 生成时间分析图表
+            output_dir = os.path.dirname(args.model_path) if not args.output_file else os.path.dirname(args.output_file)
+            if not output_dir:
+                output_dir = "."
+            create_timing_plot(timing_data, output_dir)
+        
+        return  # 时间分析模式下只做分析，不处理所有图片
     
     for i, image_path in enumerate(image_paths):
         print(f"Processing image {i+1}/{len(image_paths)}: {os.path.basename(image_path)}")

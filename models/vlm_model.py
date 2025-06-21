@@ -165,19 +165,19 @@ class VisionLanguageModel(nn.Module):
                 print(f"Debug: Decoded: '{self.language_model.tokenizer.decode(input_ids[i])}')")
         
         # 生成
-        do_sample = True
+        do_sample = False
         with torch.no_grad():
             outputs = self.language_model.language_model.generate(
                 inputs_embeds=inputs_embeds,
                 attention_mask=attention_mask,
-                max_new_tokens=max_length,
+                max_new_tokens=max_length+10,
                 num_beams=num_beams,
                 do_sample=do_sample,
                 # temperature=temperature if do_sample else None,
-                temperature=0.3,
-                top_p=0.9,
-                repetition_penalty=1.3, 
-                no_repeat_ngram_size=2,  
+                temperature=0.5,
+                top_p=0.5,
+                repetition_penalty=1.5, 
+                no_repeat_ngram_size=3,  
                 pad_token_id=self.language_model.tokenizer.pad_token_id,
                 eos_token_id=self.language_model.tokenizer.eos_token_id,
             )
@@ -192,10 +192,22 @@ class VisionLanguageModel(nn.Module):
             full_caption = self.language_model.tokenizer.decode(
                 generated_ids, skip_special_tokens=True
             ).strip()
-            
+            import re
+                        
             caption = full_caption
-            if "ASSISTANT:" in caption:
-                caption = caption.split("ASSISTANT:")[-1].strip()
+            
+            caption = re.sub(r'^[. \n,:]+', '', full_caption)
+            # print('  Raw caption:', caption)
+            
+            if 'Describe the image in detail.\nASSISTANT:' in caption:
+                caption = caption.split('Describe the image in detail.\nASSISTANT:')[1].strip()
+            
+            assistant_pattern = r'^[\s\n]*(?:ASSISTANT|SISTANT|STANT|TANT|ANT|NT|T)[:：]'
+            caption = re.sub(assistant_pattern, '', caption, flags=re.IGNORECASE).strip()
+            
+
+            if 'ASSISTANT' in caption:
+                caption = caption.split('ASSISTANT')[0].strip()
             
             if caption.endswith("</s>"):
                 caption = caption[:-4].strip()
@@ -204,13 +216,14 @@ class VisionLanguageModel(nn.Module):
             
             if caption and not caption[0].isupper():
                 caption = caption[0].upper() + caption[1:]
-            
+                
+            caption = re.sub(r'[\n\r\t]+', ' ', caption)
             if not caption or len(caption.strip()) < 3:
                 print(f"Warning: Generated caption too short or empty for batch {i}")
                 print(f"Raw generated text: '{full_caption}'")
                 caption = "An image showing various objects and scenes."
             
-            captions.append(caption)
+            captions.append(full_caption)
         
         return captions
     
